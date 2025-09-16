@@ -390,7 +390,7 @@ Environment <- R6::R6Class(
     #' @param pressurelevel Windfield pressure level in hPa
     #'
     #' @return A new `Environment` object
-    initialize = function(windfield, freq = "3600", pressurelevel = 850) {
+    initialize = function(windfield, freq = 3600, pressurelevel = 850) {
       self$bounds <- sf::st_bbox(windfield)
       self$windfield <- sf::st_set_crs(windfield, 4326)
       self$time <- stars::st_get_dimension_values(windfield, "time")
