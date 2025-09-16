@@ -1,0 +1,724 @@
+#' A migratory bird
+#' @export
+Bird <- R6::R6Class(
+  "Bird",
+  public = list(
+    #' @field id Bird identifier
+    id = NA,
+    #' @field lat Latitude of starting position
+    lat = NA,
+    #' @field lon Longitude of starting position
+    lon = NA,
+    #' @field env Environment in which bird is simulated
+    env = NULL,
+    #' @field start_day Day at which migration is initiated (relative to day 1
+    #' of simulation) or a POSIXct datetime object
+    start_day = NA,
+    #' @field endogenous_heading Preferred migration direction (in degrees north)
+    endogenous_heading = NA,
+    #' @field pref_dir Preferred direction
+    pref_dir = NA,
+    #' @field pref_dir_std Standard deviation of preferred migration direction
+    pref_dir_std = NA,
+    #' @field airspeed Air speed in m/s
+    airspeed = NA,
+    #' @field groundspeed Ground speed in m/s
+    groundspeed = NA,
+    #' @field compensation Relative wind compensation (between 0 and 1)
+    compensation = NA,
+    #' @field energy Energy expenditure per unit travelled
+    energy = NA,
+    #' @field energy_tol Maximum energy expenditure (if <= 0, no headwinds tolerated)
+    energy_tol = NA,
+    #' @field departure_window Number of time steps after civil dusk within which
+    #' the bird can take off
+    departure_window = NA,
+    #' @field target_pos Target coordinates (longitude, latitude)
+    target_pos = c(NA, NA),
+    #' @field pos Current coordinates (longitude, latitude)
+    pos = c(NA, NA),
+    #' @field state Migration state: 0 = Landed, 1 = Flying, -1 = Exited the
+    #' simulation domain
+    state = NA,
+    #' @field tidx Time index
+    tidx = NA,
+    #' @field migrating Boolean indicating whether the bird is migrating
+    migrating = NA,
+    #' @field night_count Number of timesteps during the night
+    night_count = NA,
+    #' @field dir_north Flight direction (Degrees)
+    dir_north = NA,
+    #' @field heading Heading (radians)
+    heading = NA,
+    #' @field drift Drift relative to preferred migration direction (radians)
+    drift = NA,
+
+    #' @description
+    #' Create a new Bird object
+    #' @param id Identifier
+    #' @param lat Starting latitude
+    #' @param lon Starting longitude
+    #' @param env Simulation environment
+    #' @param start_day Day at which migration is initiated (relative to day 1 of
+    #' simulation
+    #' @param endogenous_heading Preferred migration direction (degrees)
+    #' @param pref_dir_std Standard deviation of preferred migration direction
+    #' @param airspeed Airspeed in m/s
+    #' @param compensation Relative wind compensation (between 0 and 1)
+    #' @param energy_tol Maximum energy expenditure (if <= 0, no headwinds
+    #' are tolerated)
+    #' @param departure_window Number of time steps after civil dusk within which
+    #' birds can take off
+    #' @param target_lat Target latitude
+    #' @param target_lon Target longitude
+    #' @return A new `Bird` object
+    #'
+    #' @note TODO: Confirm that endogenous and preferred direction are implemented
+    #' correctly
+    initialize = function(
+      id,
+      lat,
+      lon,
+      env,
+      start_day,
+      endogenous_heading = 215,
+      pref_dir_std = 5,
+      airspeed = 10,
+      compensation = 0.5,
+      energy_tol = 0,
+      departure_window = 1,
+      target_lat = NA,
+      target_lon = NA
+    ) {
+      self$id <- id
+      self$lat <- lat
+      self$lon <- lon
+      self$env <- env
+      self$start_day <- start_day
+      self$endogenous_heading <- endogenous_heading
+      self$pref_dir <- self$endogenous_heading
+      self$pref_dir_std <- pref_dir_std
+      self$airspeed <- airspeed
+      self$compensation <- compensation
+      self$energy_tol <- energy_tol
+      self$departure_window <- departure_window
+      self$target_pos <- c(target_lon, target_lat)
+
+      self$reset(lon, lat)
+    },
+
+    #' @description
+    #' Reset Bird
+    #' @param lon Initial longitude
+    #' @param lat Initial latitude
+    reset = function(lon, lat) {
+      self$pos <- c(lon, lat)
+      self$state <- 0 # 0 = Landed, 1 = Flying, -1 = Exited
+      self$tidx <- 1
+      self$migrating <- FALSE
+      self$groundspeed <- 0
+      self$night_count <- 0
+      self$dir_north <- 0
+    },
+
+    #' @description
+    #' Simulate bird movement for 1 time step
+    step = function() {
+      if (self$state == 1) {
+        # Previously flying, so compute new position
+        distance <- self$groundspeed * self$env$dt
+        destpos <- geosphere::destPoint(self$pos, self$dir_north, distance)
+        self$pos <- as.vector(destpos)
+      }
+
+      if (self$check_bounds()) {
+        if (self$check_night()) {
+          # Current conditions
+          wind <- self$env$wind(
+            self$tidx,
+            self$pos[1],
+            self$pos[2],
+            self$pref_dir
+          )
+          self$adjust_heading(wind$speed, wind$dir)
+          self$compute_drift(wind$speed, wind$dir)
+          self$compute_groundspeed(wind$speed, wind$dir)
+
+          # Check if weather conditions are supportive for migration
+          self$compute_energy()
+          fly <- self$check_departure(wind$speed, wind$dir)
+          depart <- (self$night_count < self$departure_window) &
+            self$state == 0 &
+            fly
+          keep_flying <- (self$state == 1) & fly
+
+          if (depart | keep_flying) {
+            self$state <- 1
+            # Compute flight direction
+            self$dir_north <- self$pref_dir + rad2deg(self$drift)
+            self$dir_north <- (self$dir_north + 360) %% 360
+          } else if ((self$state == 1) & !fly) {
+            # Land because wind conditions are not suitable anymore
+            self$state <- 0
+            # Determine new preferred migration direction for next departure
+            self$sample_pref_dir()
+          }
+
+          self$night_count <- self$night_count + 1
+        } else {
+          if (self$state == 1) {
+            # Land because end of night has been reached
+            self$state <- 0
+            # Determine new preferred migration direction for next departure
+            self$sample_pref_dir()
+          }
+
+          self$night_count <- 0
+        }
+      } else {
+        # Left simulated region
+        self$state <- -1
+      }
+
+      self$tidx <- self$tidx + 1
+
+      invisible(self)
+    },
+
+    #' @description
+    #' Check if bird is within simulation domain
+    #' @return Boolean
+    check_bounds = function() {
+      as.vector(
+        suppressMessages(
+          suppressWarnings(
+            sf::st_intersects(
+              sf::st_as_sfc(self$env$bounds),
+              sf::st_point(self$pos),
+              sparse = FALSE
+            )
+          )
+        )
+      )
+    },
+
+    #' @description
+    #' Check if time step falls between civil dusk and dawn
+    #' @return Boolean
+    check_night = function() {
+      sun_start <- self$env$sun(self$tidx, self$pos[1], self$pos[2])
+      if (self$tidx < length(self$env$time) - 1) {
+        sun_end <- self$env$sun(self$tidx + 1, self$pos[1], self$pos[2])
+      } else {
+        return(FALSE)
+      }
+      night <- sun_start < -6 | sun_end < -6
+      night
+    },
+
+    #' @description
+    #' Determine actual migration direction by sampling around the preferred
+    #' direction
+    sample_pref_dir = function() {
+      self$pref_dir <- rnorm(
+        1,
+        mean = self$compute_pref_dir(),
+        sd = self$pref_dir_std
+      )
+    },
+
+    #' @description
+    #' Compute ideal migration direction based on the current and target location
+    compute_pref_dir = function() {
+      x <- self$target_pos[1] - self$pos[1]
+      y <- self$target_pos[2] - self$pos[2]
+
+      deg <- rad2deg(atan2(x, y))
+      deg <- (deg + 180) %% 360 + 180
+      deg
+    },
+
+    #' @description
+    #' Compute birds' heading based on its wind compensation, air speed and wind
+    #' conditions.
+    #'
+    #' If the desired compensation is not possible, choose the heading
+    #' perpendicular to the preferred migration direction to compensate as much
+    #' as possible.
+    #'
+    #' @param windspeed Windspeed in m/s
+    #' @param winddir Wind direction in radians
+    adjust_heading = function(windspeed, winddir) {
+      self$heading <- -asin(
+        clip(
+          self$compensation * windspeed * sin(winddir) / self$airspeed,
+          -1,
+          1
+        )
+      )
+    },
+
+    #' @description
+    #' Compute drift relative to the preferred migration direction
+    #'
+    #' @param windspeed Windspeed in m/s
+    #' @param winddir Wind direction in radians
+    compute_drift = function(windspeed, winddir) {
+      self$drift <- atan(
+        (self$airspeed * sin(self$heading) + windspeed * sin(winddir)) /
+          (self$airspeed * cos(self$heading) + windspeed * cos(winddir))
+      )
+    },
+
+    #' @description
+    #' Compute ground speed resulting from air speed, heading, drift and wind
+    #' conditions
+    #'
+    #' @param windspeed Windspeed in m/s
+    #' @param winddir Wind direction in radians
+    compute_groundspeed = function(windspeed, winddir) {
+      self$groundspeed <- self$airspeed *
+        cos(self$heading - self$drift) +
+        windspeed * cos(winddir - self$drift)
+    },
+
+    #' @description
+    #' Compute the energy expenditure per unit distance traveled along the
+    #' preferred migration direction, relative to the optimal energy expenditure.
+    #'
+    #' For details, see McLaren et al. (2012) and Pennycuick (2008).
+    compute_energy = function() {
+      if (self$groundspeed <= 0) {
+        # Bird is blown in opposite direction by wind
+        self$energy <- Inf
+      } else {
+        self$energy <- self$airspeed / (self$groundspeed * cos(self$drift)) - 1
+      }
+    },
+
+    #' @description
+    #' Take decision on departure/landing
+    #'
+    #' The decision depends on when the bird initiates its migration, the required
+    #' energy expenditure, and if the air speed is faster than the wind component
+    #' perpendicular to the direction of travel.
+    #'
+    #' @param windspeed Windspeed in m/s
+    #' @param winddir Wind direction in radians
+    #'
+    #' @return Boolean departure decision
+    check_departure = function(windspeed, winddir) {
+      if (!self$migrating) {
+        dt <- difftime(
+          self$env$time[self$tidx],
+          self$env$time[1],
+          units = "days"
+        )
+        if (inherits(self$start_day, "POSIXt")) {
+          self$migrating <- self$start_day <= self$env$time[self$tidx]
+        } else {
+          self$migrating <- self$start_day <= dt
+        }
+      }
+
+      check_speed <- self$airspeed >=
+        self$compensation * windspeed * sin(winddir)
+      check_energy <- self$energy <= self$energy_tol
+
+      departure <- check_speed & check_energy & self$migrating
+      departure
+    },
+
+    #' @description
+    #' Print bird details
+    #' @param all Print all bird properties if TRUE
+    #' @note TODO: Implement printing of environment
+    print = function(all = FALSE) {
+      cat("Bird ", self$id, "\n", sep = "")
+      cat(
+        "Location: ",
+        self$pos[2],
+        ",",
+        self$pos[1],
+        " (latitude, longitude)\n",
+        sep = ""
+      )
+      if (all) {
+        cat(
+          "Target location: ",
+          self$target_pos[2],
+          ",",
+          self$target_pos[1],
+          " (latitude, longitude)\n",
+          sep = ""
+        )
+        cat("Startday: ", self$start_day, "\n", sep = "")
+        cat("Endogenous heading: ", self$endogenous_heading, "\n", sep = "")
+        cat("Preferred direction: ", self$pref_dir, "\n", sep = "")
+        cat("Preferred direction std: ", self$pref_dir_std, "\n", sep = "")
+        cat("Airspeed: ", self$airspeed, "\n", sep = "")
+        cat("Compensation: ", self$compensation, "\n", sep = "")
+        cat("Energy tolerance: ", self$energy_tol, "\n", sep = "")
+        cat("Departure window: ", self$departure_window, "\n", sep = "")
+        cat("\n")
+      }
+    }
+  )
+)
+
+#' The bird migration simulation environment
+#' @export
+Environment <- R6::R6Class(
+  "Environment",
+  public = list(
+    #' @field bounds Boundary of simulation environment
+    bounds = NULL,
+    #' @field windfield Windfield
+    windfield = NULL,
+    #' @field time Timestamps
+    time = NULL,
+    #' @field dt Timestep size
+    dt = NULL,
+    #' @field plid Pressure level ID
+    plid = NULL,
+
+    #' @description
+    #' Create a new Environment object
+    #' @param windfield Windfield as stars object from ERA5 with u and v
+    #' components
+    #' @param freq Timestep size in seconds
+    #'
+    #' @return A new `Environment` object
+    initialize = function(windfield, freq = "3600", pressurelevel = 850) {
+      self$bounds <- sf::st_bbox(windfield)
+      self$windfield <- sf::st_set_crs(windfield, 4326)
+      self$time <- stars::st_get_dimension_values(windfield, "time")
+      self$dt <- abs(as.numeric(difftime(
+        self$time[[2]],
+        self$time[[1]],
+        units = "secs"
+      )))
+      stopifnot(self$dt == freq)
+      self$plid <- 1
+    },
+
+    #' @description
+    #' Get wind speed and direction
+    #' @param tidx Time index since start of simulation
+    #' @param lon Longitude to extract from
+    #' @param lat Latitude to extract from
+    #' @param pref_dir Preferred migration direction (degrees)
+    #'
+    #' @return List with wind speed and direction relative to preferred migration
+    #' direction `pref_dir`
+    wind = function(tidx, lon, lat, pref_dir) {
+      pt <- sf::st_point(c(lon, lat))
+      pos <- sf::st_sfc(pt, crs = 4326)
+
+      # @TODO: Below is a horrible workaround to extract wind at a given location
+      # There must be a simpler way to do this, but the stars approach throws errors
+      # wind_t <- stars::st_extract(self$windfield[c("u", "v"),,,tidx], pos)
+      # wind_t <- stars::st_extract(self$windfield %>%
+      #                               slice(time, tidx) %>%
+      #                               slice(level, 7), pos)
+      # wind_t_u <- raster::extract(
+      #   suppressWarnings(as(self$windfield["u",,,7,tidx], "Raster")),
+      #   sf::st_as_sf(pos)
+      # )
+      # wind_t_v <- raster::extract(
+      #   suppressWarnings(as(self$windfield["v",,,7,tidx], "Raster")),
+      #   sf::st_as_sf(pos)
+      # )
+      u <- units::drop_units(stars::st_extract(
+        self$windfield["u", , , self$plid, tidx],
+        pos
+      ))$u
+      v <- units::drop_units(stars::st_extract(
+        self$windfield["v", , , self$plid, tidx],
+        pos
+      ))$v
+      # u <- wind_t_u
+      # v <- wind_t_v
+      # u <- units::drop_units(wind_t$u)
+      # v <- units::drop_units(wind_t$v)
+      wind_speed <- sqrt(u^2 + v^2)
+      wind_dir <- deg2rad(
+        (uv2deg(u, v) -
+          pref_dir +
+          360) %%
+          360
+      )
+      list("speed" = wind_speed, "dir" = wind_dir)
+    },
+
+    #' @description
+    #' Get solar position
+    #' @param tidx Time index since start of simulation
+    #' @param lon Longitude to extract from
+    #' @param lat Latitude to extract from
+    #'
+    #' @return Solar position in degrees
+    sun = function(tidx, lon, lat) {
+      time <- self$time[tidx]
+      sun <- suncalc::getSunlightPosition(date = time, lat = lat, lon = lon)
+      sundeg <- rad2deg(sun$altitude)
+      sundeg
+    }
+  )
+)
+
+#' Container for collecting data on simulated birds
+#' @export
+DataCollection <- R6::R6Class(
+  "DataCollection",
+  public = list(
+    #' @field time Timestamps for simulation
+    time = NULL,
+    #' @field timesteps Timesteps in simulations
+    timesteps = NULL,
+    #' @field num_birds Number of birds to simulate
+    num_birds = NULL,
+    #' @field settings List with settings
+    settings = NULL,
+    #' @field data Collection of simulation data
+    data = list(),
+
+    #' @description
+    #' Create a new DataCollection object
+    #' @param windfield Windfield as stars object from ERA5 with u and v
+    #' components
+    #' @param freq Timestep size in seconds
+    #'
+    #' @return A new `Environment` object
+    initialize = function(time, num_birds, settings) {
+      self$num_birds <- num_birds
+      self$time <- time
+      self$timesteps <- length(time)
+      self$settings <- settings
+
+      self$clear_data()
+    },
+
+    clear_data = function() {
+      self$data <- list(
+        "trajectories" = array(
+          data = NA,
+          dim = c(self$timesteps, self$num_birds, 2)
+        ),
+        "states" = array(data = NA, dim = c(self$timesteps, self$num_birds)),
+        "groundspeeds" = array(
+          data = NA,
+          dim = c(self$timesteps, self$num_birds)
+        ),
+        "directions" = array(data = NA, dim = c(self$timesteps, self$num_birds))
+      )
+    },
+
+    #' @description
+    #' Collect data for all given birds at current time step
+    #' @param tidx Time index
+    #' @param birds List of Birds objects
+    collect = function(tidx, birds) {
+      for (bird in birds) {
+        self$data$trajectories[tidx, bird$id, ] <- c(bird$pos[1], bird$pos[2])
+        self$data$states[tidx, bird$id] <- bird$state
+        self$data$groundspeeds[tidx, bird$id] <- bird$groundspeed
+        self$data$directions[tidx, bird$id] <- bird$dir_north
+      }
+    },
+
+    #' @description
+    #' Save the collected data to a given location
+    #' @param filepath File path to save results to
+    #' @param dt Logical Should be saved as data.table object? TODO Implement
+    #' TODO Implement saving more things in settings, in particular preferred dir
+    save = function(filepath, dt = FALSE) {
+      data <- self$data
+      data$settings <- self$settings
+      saveRDS(data, file = filepath)
+    }
+  )
+)
+
+#' Simulation of multiple birds migrating within a given environment
+#' TODO Implement spawn locations w/ line and source areas
+#' @export
+Simulation <- R6::R6Class(
+  "Simulation",
+  public = list(
+    settings = NULL,
+    env = NULL,
+    birds = NULL,
+    data = NULL,
+
+    initialize = function(env, settings) {
+      self$env <- env
+      self$settings <- settings
+      if (is.null(self$settings$rngseed)) {
+        set.seed(self$settings$rngseed)
+      }
+
+      self$spawn_birds()
+      self$data <- DataCollection$new(env$time, length(self$birds), settings)
+      invisible(self)
+    },
+
+    #' @description
+    #' Initialize birds to simulate
+    spawn_birds = function() {
+      self$birds <- list()
+      for (i in 1:self$settings$num_birds) {
+        # Sample spawn location
+        # sample_bbox <- sf::st_bbox(sf::st_buffer(sf::st_as_sfc(env$bounds),
+        #                                          units::set_units(0.05, degree)))
+        sample_bbox <- sf::st_bbox(env$bounds)
+        if (self$settings$season == "autumn") {
+          if (runif(1) > 0.5) {
+            lat <- sample_bbox$ymax
+            lat <- lat - runif(1, min = 0, max = 10)
+            lon <- runif(1, min = sample_bbox$xmin, max = sample_bbox$xmax)
+            lon <- lon - runif(1, min = 0, max = 15)
+          } else {
+            lat <- runif(1, min = sample_bbox$ymin, max = sample_bbox$ymax)
+            lat <- lat - runif(1, min = 0, max = 10)
+            lon <- sample_bbox$xmax
+            lon <- lon - runif(1, min = 0, max = 15)
+          }
+        } else if (self$settings$season == "spring") {
+          if (runif(1) > 0.5) {
+            lat <- sample_bbox$ymin
+            lat <- lat + runif(1, min = 0, max = 10)
+            lon <- runif(1, min = sample_bbox$xmin, max = sample_bbox$xmax)
+            lon <- lon + runif(1, min = 0, max = 15)
+          } else {
+            lat <- runif(1, min = sample_bbox$ymin, max = sample_bbox$ymax)
+            lat <- lat + runif(1, min = 0, max = 10)
+            lon <- sample_bbox$xmin
+            lon <- lon + runif(1, min = 0, max = 15)
+          }
+        }
+
+        # Sample start day
+        # TODO Implement settings-based start dates
+        start_day <- sample(self$env$time, 1)
+        energy_tol <- rnorm(1, mean = 0.5, sd = 0.25)
+
+        self$birds[[i]] <- Bird$new(
+          i,
+          lat = lat,
+          lon = lon,
+          env = self$env,
+          target_lat = self$settings$targetpos["lat"],
+          target_lon = self$settings$targetpos["lon"],
+          start_day = start_day,
+          energy_tol = energy_tol,
+          endogenous_heading = self$settings$endogenousheading,
+          pref_dir_std = self$settings$prefdirstd
+        )
+      }
+    },
+
+    run = function(steps = NULL) {
+      if (is.null(steps)) {
+        steps <- 1:length(self$env$time)
+      }
+
+      for (step in steps) {
+        for (bird in self$birds) {
+          bird$step()
+
+          if (bird$state == 1 && self$settings$testmode) {
+            self$print_bird(bird, step)
+          }
+        }
+        self$data$collect(step, self$birds)
+      }
+      invisible(self)
+    },
+
+    save = function(filepath) {
+      self$data$save(filepath)
+      invisible(self)
+    },
+
+    print_bird = function(bird, step) {
+      b <- as.list(bird)
+      cat(paste0("Bird: ", b$id, "\n"))
+      cat(paste0("Timestep: ", self$env$time[[step]], " (", step, ")\n"))
+      ignore <- mapply(
+        function(x, name) {
+          if (
+            typeof(x)[[1]] %in% c("double", "logical", "integer", "POSIXct")
+          ) {
+            cat(paste0(name, " (", class(x), "): ", x, "\n"))
+          }
+        },
+        b,
+        names(b),
+        SIMPLIFY = FALSE
+      )
+      cat(paste0("============================================\n"))
+    }
+  )
+)
+
+#' Convert u, v components to degrees
+#'
+#' @param u U component
+#' @param v V component
+#'
+#' @return Degrees
+#' @export
+#'
+uv2deg <- function(u, v) {
+  ((180 * atan2(u, v) / pi) + 360) %% 360
+}
+
+#' Convert degrees and speed to u, v components
+#'
+#' @param deg Degrees
+#' @param speed Speed
+#'
+#' @return List with u and v components
+#' @export
+#'
+deg2uv <- function(deg, speed) {
+  u <- speed * sin(deg2rad(deg))
+  v <- speed * cos(deg2rad(deg))
+  list("u" = u, "v" = v)
+}
+
+#' Convert radians to degrees
+#'
+#' @param r Radians
+#'
+#' @return Degrees
+#' @export
+#'
+rad2deg <- function(r) {
+  r * (180 / pi)
+}
+
+#' Convert degrees to radians
+#'
+#' @param d Degrees
+#'
+#' @return Radians
+#' @export
+#'
+deg2rad <- function(d) {
+  d * (pi / 180)
+}
+
+#' Clip values to a certain range
+#'
+#' @param x Values
+#' @param lower Lowest bound of range
+#' @param upper Highest bound of range
+#'
+#' @return Values clipped to range between `lower` and `upper`
+#' @export
+#'
+clip <- function(x, lower, upper) {
+  pmax(pmin(x, upper), lower)
+}
