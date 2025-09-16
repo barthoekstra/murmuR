@@ -38,7 +38,7 @@ The bird migration simulation environment
 \subsection{Method \code{new()}}{
 Create a new Environment object
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Environment$new(windfield, freq = "3600", pressurelevel = 850)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{Environment$new(windfield, freq = 3600, pressurelevel = 850)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
@@ -48,6 +48,8 @@ Create a new Environment object
 components}
 
 \item{\code{freq}}{Timestep size in seconds}
+
+\item{\code{pressurelevel}}{Windfield pressure level in hPa}
 }
 \if{html}{\out{</div>}}
 }

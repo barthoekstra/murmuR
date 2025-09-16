@@ -387,6 +387,7 @@ Environment <- R6::R6Class(
     #' @param windfield Windfield as stars object from ERA5 with u and v
     #' components
     #' @param freq Timestep size in seconds
+    #' @param pressurelevel Windfield pressure level in hPa
     #'
     #' @return A new `Environment` object
     initialize = function(windfield, freq = "3600", pressurelevel = 850) {
@@ -484,12 +485,17 @@ DataCollection <- R6::R6Class(
     data = list(),
 
     #' @description
-    #' Create a new DataCollection object
-    #' @param windfield Windfield as stars object from ERA5 with u and v
-    #' components
-    #' @param freq Timestep size in seconds
+    #' Create a new `DataCollection` object.
     #'
-    #' @return A new `Environment` object
+    #' The constructor sets up the number of birds, simulation time vector,
+    #' timesteps, and settings, and prepares empty storage containers for
+    #' simulation outputs.
+    #'
+    #' @param time A vector of timestamps for the simulation.
+    #' @param num_birds Integer. Number of birds to simulate.
+    #' @param settings A list of settings controlling the simulation.
+    #'
+    #' @return A new `DataCollection` object.
     initialize = function(time, num_birds, settings) {
       self$num_birds <- num_birds
       self$time <- time
@@ -499,6 +505,12 @@ DataCollection <- R6::R6Class(
       self$clear_data()
     },
 
+    #' @description
+    #' Reset the data storage containers for the simulation.
+    #'
+    #' This method initializes (or re-initializes) the `data` field with
+    #' empty arrays for storing bird trajectories, states, groundspeeds,
+    #' and flight directions.
     clear_data = function() {
       self$data <- list(
         "trajectories" = array(
@@ -546,11 +558,19 @@ DataCollection <- R6::R6Class(
 Simulation <- R6::R6Class(
   "Simulation",
   public = list(
+    #' @field settings List of simulation settings
     settings = NULL,
+    #' @field env Environment object
     env = NULL,
+    #' @field birds Bird objects contained within simulation
     birds = NULL,
+    #' @field data DataCollection object with simulation outputs
     data = NULL,
 
+    #' @description
+    #' Initialize simulation
+    #' @param env Environment object storing wind fields
+    #' @param settings List of simulation settings
     initialize = function(env, settings) {
       self$env <- env
       self$settings <- settings
@@ -564,7 +584,7 @@ Simulation <- R6::R6Class(
     },
 
     #' @description
-    #' Initialize birds to simulate
+    #' Spawn birds to simulate
     spawn_birds = function() {
       self$birds <- list()
       for (i in 1:self$settings$num_birds) {
@@ -618,6 +638,9 @@ Simulation <- R6::R6Class(
       }
     },
 
+    #' @description
+    #' Run simulations
+    #' @param steps Integer. Number of steps to run the simulation for
     run = function(steps = NULL) {
       if (is.null(steps)) {
         steps <- 1:length(self$env$time)
@@ -636,11 +659,18 @@ Simulation <- R6::R6Class(
       invisible(self)
     },
 
+    #' @description
+    #' Save simulation outputs to file
+    #' @param filepath String. Filepath to RDS file to save outputs in.
     save = function(filepath) {
       self$data$save(filepath)
       invisible(self)
     },
 
+    #' @description
+    #' Print information about a Bird object
+    #' @param bird Bird object
+    #' @param step Integer. Step number.
     print_bird = function(bird, step) {
       b <- as.list(bird)
       cat(paste0("Bird: ", b$id, "\n"))
@@ -668,7 +698,6 @@ Simulation <- R6::R6Class(
 #' @param v V component
 #'
 #' @return Degrees
-#' @export
 #'
 uv2deg <- function(u, v) {
   ((180 * atan2(u, v) / pi) + 360) %% 360
@@ -680,7 +709,6 @@ uv2deg <- function(u, v) {
 #' @param speed Speed
 #'
 #' @return List with u and v components
-#' @export
 #'
 deg2uv <- function(deg, speed) {
   u <- speed * sin(deg2rad(deg))
@@ -693,7 +721,6 @@ deg2uv <- function(deg, speed) {
 #' @param r Radians
 #'
 #' @return Degrees
-#' @export
 #'
 rad2deg <- function(r) {
   r * (180 / pi)
@@ -704,7 +731,6 @@ rad2deg <- function(r) {
 #' @param d Degrees
 #'
 #' @return Radians
-#' @export
 #'
 deg2rad <- function(d) {
   d * (pi / 180)
@@ -717,7 +743,6 @@ deg2rad <- function(d) {
 #' @param upper Highest bound of range
 #'
 #' @return Values clipped to range between `lower` and `upper`
-#' @export
 #'
 clip <- function(x, lower, upper) {
   pmax(pmin(x, upper), lower)

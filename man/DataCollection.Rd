@@ -37,7 +37,11 @@ Container for collecting data on simulated birds
 \if{html}{\out{<a id="method-DataCollection-new"></a>}}
 \if{latex}{\out{\hypertarget{method-DataCollection-new}{}}}
 \subsection{Method \code{new()}}{
-Create a new DataCollection object
+Create a new \code{DataCollection} object.
+
+The constructor sets up the number of birds, simulation time vector,
+timesteps, and settings, and prepares empty storage containers for
+simulation outputs.
 \subsection{Usage}{
 \if{html}{\out{<div class="r">}}\preformatted{DataCollection$new(time, num_birds, settings)}\if{html}{\out{</div>}}
 }
@@ -45,21 +49,27 @@ Create a new DataCollection object
 \subsection{Arguments}{
 \if{html}{\out{<div class="arguments">}}
 \describe{
-\item{\code{windfield}}{Windfield as stars object from ERA5 with u and v
-components}
+\item{\code{time}}{A vector of timestamps for the simulation.}
 
-\item{\code{freq}}{Timestep size in seconds}
+\item{\code{num_birds}}{Integer. Number of birds to simulate.}
+
+\item{\code{settings}}{A list of settings controlling the simulation.}
 }
 \if{html}{\out{</div>}}
 }
 \subsection{Returns}{
-A new \code{Environment} object
+A new \code{DataCollection} object.
 }
 }
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-DataCollection-clear_data"></a>}}
 \if{latex}{\out{\hypertarget{method-DataCollection-clear_data}{}}}
 \subsection{Method \code{clear_data()}}{
+Reset the data storage containers for the simulation.
+
+This method initializes (or re-initializes) the \code{data} field with
+empty arrays for storing bird trajectories, states, groundspeeds,
+and flight directions.
 \subsection{Usage}{
 \if{html}{\out{<div class="r">}}\preformatted{DataCollection$clear_data()}\if{html}{\out{</div>}}
 }

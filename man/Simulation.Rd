@@ -11,6 +11,19 @@ TODO Implement spawn locations w/ line and source areas
 Simulation of multiple birds migrating within a given environment
 TODO Implement spawn locations w/ line and source areas
 }
+\section{Public fields}{
+\if{html}{\out{<div class="r6-fields">}}
+\describe{
+\item{\code{settings}}{List of simulation settings}
+
+\item{\code{env}}{Environment object}
+
+\item{\code{birds}}{Bird objects contained within simulation}
+
+\item{\code{data}}{DataCollection object with simulation outputs}
+}
+\if{html}{\out{</div>}}
+}
 \section{Methods}{
 \subsection{Public methods}{
 \itemize{
@@ -26,16 +39,26 @@ TODO Implement spawn locations w/ line and source areas
 \if{html}{\out{<a id="method-Simulation-new"></a>}}
 \if{latex}{\out{\hypertarget{method-Simulation-new}{}}}
 \subsection{Method \code{new()}}{
+Initialize simulation
 \subsection{Usage}{
 \if{html}{\out{<div class="r">}}\preformatted{Simulation$new(env, settings)}\if{html}{\out{</div>}}
 }
 
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{env}}{Environment object storing wind fields}
+
+\item{\code{settings}}{List of simulation settings}
+}
+\if{html}{\out{</div>}}
+}
 }
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Simulation-spawn_birds"></a>}}
 \if{latex}{\out{\hypertarget{method-Simulation-spawn_birds}{}}}
 \subsection{Method \code{spawn_birds()}}{
-Initialize birds to simulate
+Spawn birds to simulate
 \subsection{Usage}{
 \if{html}{\out{<div class="r">}}\preformatted{Simulation$spawn_birds()}\if{html}{\out{</div>}}
 }
@@ -45,28 +68,54 @@ Initialize birds to simulate
 \if{html}{\out{<a id="method-Simulation-run"></a>}}
 \if{latex}{\out{\hypertarget{method-Simulation-run}{}}}
 \subsection{Method \code{run()}}{
+Run simulations
 \subsection{Usage}{
 \if{html}{\out{<div class="r">}}\preformatted{Simulation$run(steps = NULL)}\if{html}{\out{</div>}}
 }
 
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{steps}}{Integer. Number of steps to run the simulation for}
+}
+\if{html}{\out{</div>}}
+}
 }
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Simulation-save"></a>}}
 \if{latex}{\out{\hypertarget{method-Simulation-save}{}}}
 \subsection{Method \code{save()}}{
+Save simulation outputs to file
 \subsection{Usage}{
 \if{html}{\out{<div class="r">}}\preformatted{Simulation$save(filepath)}\if{html}{\out{</div>}}
 }
 
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{filepath}}{String. Filepath to RDS file to save outputs in.}
+}
+\if{html}{\out{</div>}}
+}
 }
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Simulation-print_bird"></a>}}
 \if{latex}{\out{\hypertarget{method-Simulation-print_bird}{}}}
 \subsection{Method \code{print_bird()}}{
+Print information about a Bird object
 \subsection{Usage}{
 \if{html}{\out{<div class="r">}}\preformatted{Simulation$print_bird(bird, step)}\if{html}{\out{</div>}}
 }
 
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{bird}}{Bird object}
+
+\item{\code{step}}{Integer. Step number.}
+}
+\if{html}{\out{</div>}}
+}
 }
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Simulation-clone"></a>}}
