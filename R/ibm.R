@@ -8,6 +8,7 @@
 NULL
 
 #' A migratory bird
+#'
 #' @export
 Bird <- R6::R6Class(
   "Bird",
@@ -659,7 +660,7 @@ Simulation <- R6::R6Class(
         for (bird in self$birds) {
           bird$step()
 
-          if (bird$state == 1 && self$settings$testmode) {
+          if (bird$state == 1 && self$settings$verbose) {
             self$print_bird(bird, step)
           }
         }
@@ -700,6 +701,169 @@ Simulation <- R6::R6Class(
     }
   )
 )
+
+#' Run IBM simulations
+#'
+#' @param era5_files ERA5 pressure-level NetCDF files.
+#' @param tracks_dir Directory to write track RDS files into.
+#' @param cohort Named vector with `endogenous_heading`, `target_lat` and `target_lon`
+#' @param nbirds Number of birds per simulation.
+#' @param nsims Number of simulations (replicates).
+#' @param randomseed Optional RNG seed (integer). If NULL, do not set.
+#' @param timesteps Optional integer range, clip time dimension to this range
+#' @param jobid Integer used in filenames to identify job ID.
+#' @param cores Number of cores to use (for `future.apply::future_lapply`).
+#' @param prefdirstd Preferred-direction SD (deg).
+#' @param pressurelevel ERA5 pressure level (hPa).
+#' @param parallel Logical; if TRUE (default), run in parallel.
+#' @param verbose Logical; if TRUE, print verbose simulation steps
+#' @param return_results Logical; if TRUE, return Simulation object
+#'
+#' @return (Invisibly) a list of results or NULL; files are written to disk.
+#'  if return_results is TRUE, `nsims` Simulation objects will be returned
+#'
+#' @section TODO:
+#'
+#'  - Add functionality to name cohorts so file scan be saved with names instead
+#'    of currently a combination of season, jobid and endogenous_heading
+#'
+#' @export
+run_ibm <- function(
+  era5_files,
+  tracks_dir,
+  cohort,
+  nbirds,
+  nsims = future::availableCores() - 1,
+  randomseed = NULL,
+  timesteps = NULL,
+  jobid = 1,
+  cores = future::availableCores() - 1,
+  prefdirstd = 5,
+  pressurelevel = 850,
+  parallel = TRUE,
+  verbose = FALSE,
+  return_results = FALSE
+) {
+  start_time <- Sys.time()
+  sf::sf_use_s2(FALSE)
+
+  assertthat::assert_that(dir.exists(tracks_dir))
+  assertthat::assert_that(all(
+    c("endogenous_heading", "target_lat", "target_lon", "season") %in%
+      names(cohort)
+  ))
+
+  # Basic sanity checks
+  # TODO Could perhaps be moved to options setting or alternative stage
+  endo_heading <- cohort[["endogenous_heading"]]
+  season <- cohort[["season"]]
+  spring_endo_dirs <- (endo_heading > 0 && endo_heading < 120)
+  autumn_endo_dirs <- (endo_heading > 120 && endo_heading < 300)
+  if (season == "spring" && !spring_endo_dirs) {
+    stop(
+      "Endogenous heading in spring does not correspond to likely spring migration direction"
+    )
+  } else if (season == "autumn" && !autumn_endo_dirs) {
+    stop(
+      "Endogenous heading in autumn does not correspond to likely autumn migration direction"
+    )
+  }
+
+  # Read and determine pressure-level index
+  read_pressure_index <- function(path, pressurelevel) {
+    nc <- ncdf4::nc_open(path)
+    on.exit(ncdf4::nc_close(nc))
+
+    pl_name <- nc$dim[grep("level", names(nc$dim))][[1]]$name
+    which(ncdf4::ncvar_get(nc, varid = "pressure_level") == pressurelevel)
+  }
+
+  plid <- read_pressure_index(era5_files[[1]], pressurelevel)
+
+  read_winds <- function(x) {
+    stars::read_mdim(
+      x,
+      variable = c("u", "v"),
+      offset = c(0, 0, plid, 0),
+      count = c(NA, NA, 1, NA)
+    )
+  }
+
+  winds <- lapply(era5_files, read_winds)
+  wind <- do.call("c", c(winds, list(along = 4))) |> sf::st_set_crs(4326)
+  rm(winds)
+  gc()
+
+  # Standardize time dimension name
+  if ("valid_time" %in% names(dim(wind))) {
+    wind <- stars::st_set_dimensions(wind, which = "valid_time", names = "time")
+  }
+
+  year <- as.numeric(format(
+    stars::st_get_dimension_values(wind, "time")[[1]],
+    "%Y"
+  ))
+
+  if (!is.null(timesteps)) {
+    wind <- wind[,,,, timesteps]
+  }
+
+  env <- Environment$new(wind, pressurelevel = pressurelevel)
+
+  settings <- list(
+    "num_birds" = nbirds,
+    "rngseed" = randomseed,
+    "season" = season,
+    "cohort" = cohort,
+    "endogenousheading" = endo_heading,
+    "prefdirstd" = prefdirstd,
+    "pressurelevel" = pressurelevel,
+    "targetpos" = c(
+      "lon" = cohort[["target_lon"]],
+      "lat" = cohort[["target_lat"]]
+    ),
+    "verbose" = verbose
+  )
+
+  runner <- function(x) {
+    msg_start <- glue::glue("Started simulation {x} of {nsims} at {Sys.time()}")
+    message(msg_start)
+
+    sim <- Simulation$new(env, settings)
+    sim$run()
+    sim$save(file.path(
+      tracks_dir,
+      glue::glue("{year}_{season}_{jobid}_{x}_{endo_heading}.RDS")
+    ))
+
+    msg_end <- glue::glue("Finished simulation {x} of {nsims} at {Sys.time()}")
+    message(msg_end)
+    if (return_results) {
+      sim
+    } else {
+      invisible(NULL)
+    }
+  }
+
+  results <- if (parallel) {
+    future::plan("multisession", workers = cores)
+    future.apply::future_lapply(seq_len(nsims), runner, future.seed = TRUE)
+  } else {
+    lapply(seq_len(nsims), runner)
+  }
+
+  end_time <- Sys.time()
+  time_taken <- hms(as.numeric(difftime(end_time, start_time, units = 'secs')))
+  message("End time: ", end_time)
+  message(glue::glue("Time elapsed: {time_taken}"))
+
+  if (return_results) {
+    return(results)
+  } else {
+    invisible(NULL)
+  }
+}
+
 
 #' Convert u, v components to degrees
 #'
