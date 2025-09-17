@@ -1,3 +1,12 @@
+#' @keywords internal
+#' @importFrom R6 R6Class
+#' @importFrom geosphere destPoint
+#' @importFrom sf st_bbox st_point st_as_sfc st_intersects st_set_crs
+#' @importFrom stars st_get_dimension_values st_set_dimensions read_mdim
+#' @importFrom suncalc getSunlightPosition
+#' @importFrom units drop_units set_units
+NULL
+
 #' A migratory bird
 #' @export
 Bird <- R6::R6Class(
