@@ -583,7 +583,7 @@ Simulation <- R6::R6Class(
     initialize = function(env, settings) {
       self$env <- env
       self$settings <- settings
-      if (is.null(self$settings$rngseed)) {
+      if (!is.null(self$settings$rngseed)) {
         set.seed(self$settings$rngseed)
       }
 
