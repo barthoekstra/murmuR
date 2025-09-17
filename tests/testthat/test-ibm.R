@@ -1,0 +1,90 @@
+test_that("rad/deg conversions are correct", {
+  expect_equal(rad2deg(pi), 180)
+  expect_equal(deg2rad(180), pi)
+})
+
+test_that("uv <-> deg conversions are consistent", {
+  uv <- deg2uv(90, 10) # wind from east
+  expect_equal(round(uv$u, 6), 10)
+  expect_equal(round(uv$v, 6), 0)
+  expect_equal(uv2deg(uv$u, uv$v), 90)
+})
+
+test_that("clip limits values correctly", {
+  expect_equal(clip(5, 0, 10), 5)
+  expect_equal(clip(-5, 0, 10), 0)
+  expect_equal(clip(15, 0, 10), 10)
+})
+
+DummyEnv <- R6::R6Class(
+  "DummyEnv",
+  public = list(
+    bounds = sf::st_bbox(c(xmin = 0, ymin = 0, xmax = 10, ymax = 10)),
+    dt = 100,
+    time = as.POSIXct("2010-10-10") + 0:10,
+    wind = function(tidx, lon, lat, pref_dir) list(speed = 10, dir = 45),
+    sun = function(tidx, lon, lat) -10 # always night
+  )
+)
+
+test_that("Bird initializes and resets correctly", {
+  env <- DummyEnv$new()
+  b <- Bird$new(id = 1, lat = 5, lon = 5, env = env, start_day = 0)
+
+  expect_equal(b$id, 1)
+  expect_equal(b$pos, c(5, 5))
+  expect_equal(b$state, 0)
+
+  b$reset(2, 3)
+  expect_equal(b$pos, c(2, 3))
+  expect_equal(b$state, 0)
+})
+
+test_that("Bird takes steps", {
+  env <- DummyEnv$new()
+  b <- Bird$new(
+    id = 1,
+    lat = 5,
+    lon = 5,
+    env = env,
+    start_day = 0,
+    target_lat = 2,
+    target_lon = 2
+  )
+
+  b$groundspeed <- 1
+  b$state <- 1
+  b$dir_north <- 0
+
+  old_pos <- b$pos
+  b$step()
+  expect_false(all(b$pos == old_pos))
+})
+
+test_that("DataCollection stores trajectories", {
+  env <- DummyEnv$new()
+  b <- Bird$new(1, 5, 5, env, start_day = 0, target_lat = 2, target_lon = 2)
+  b$state <- 1
+  dc <- DataCollection$new(env$time, 1, list())
+
+  dc$collect(1, list(b))
+  expect_equal(dc$data$states[1, 1], 1)
+  expect_equal(dc$data$trajectories[1, 1, ], c(5, 5))
+})
+
+test_that("Simulation runs with dummy environment", {
+  env <- DummyEnv$new()
+  settings <- list(
+    num_birds = 2,
+    season = "autumn",
+    targetpos = c(lon = 2, lat = 2),
+    endogenousheading = 200,
+    prefdirstd = 5
+  )
+
+  sim <- Simulation$new(env, settings)
+  expect_equal(length(sim$birds), 2)
+
+  sim$run(steps = 1:3)
+  expect_equal(dim(sim$data$data$states), c(length(env$time), 2))
+})
