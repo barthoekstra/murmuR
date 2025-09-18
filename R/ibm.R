@@ -820,8 +820,6 @@ run_ibm <- function(
     wind <- wind[,,,, timesteps]
   }
 
-  env <- Environment$new(wind, pressurelevel = pressurelevel)
-
   settings <- list(
     "num_birds" = nbirds,
     "rngseed" = randomseed,
@@ -837,10 +835,10 @@ run_ibm <- function(
     "verbose" = verbose
   )
 
-  runner <- function(x, settings, env) {
-    msg_start <- glue::glue("Started simulation {x} of {nsims} at {Sys.time()}")
-    message(msg_start)
+  runner <- function(x, settings, wind, pressurelevel) {
+    settings$rngseed <- settings$rngseed + x
 
+    env <- Environment$new(wind, pressurelevel = pressurelevel)
     sim <- Simulation$new(env, settings)
     sim$run()
     sim$save(
@@ -851,8 +849,6 @@ run_ibm <- function(
       all_outputs = TRUE
     )
 
-    msg_end <- glue::glue("Finished simulation {x} of {nsims} at {Sys.time()}")
-    message(msg_end)
     if (return_results) {
       sim
     } else {
@@ -860,22 +856,43 @@ run_ibm <- function(
     }
   }
 
+  msg_start <- glue::glue(
+    "Starting {nsims} simulations environments at {Sys.time()}"
+  )
+  message(msg_start)
+
   results <- if (parallel) {
-    future::plan("multisession", workers = cores)
-    future.apply::future_lapply(
+    progressr::with_progress({
+      p <- progressr::progressor(along = seq_len(nsims))
+
+      future.apply::future_lapply(
+        seq_len(nsims),
+        function(x, ...) {
+          p()
+          runner(x, ...)
+        },
+        settings = settings,
+        wind = wind,
+        pressurelevel = pressurelevel,
+        future.seed = TRUE
+      )
+    })
+  } else {
+    lapply(
       seq_len(nsims),
       runner,
       settings = settings,
-      env = env,
-      future.seed = TRUE
+      wind = wind,
+      pressurelevel = pressurelevel
     )
-  } else {
-    lapply(seq_len(nsims), runner, settings = settings, env = env)
   }
+  msg_end <- glue::glue(
+    "Finished {nsims} simulation environments at {Sys.time()}"
+  )
+  message(msg_end)
 
   end_time <- Sys.time()
   time_taken <- hms(as.numeric(difftime(end_time, start_time, units = 'secs')))
-  message("End time: ", end_time)
   message(glue::glue("Time elapsed: {time_taken}"))
 
   if (return_results) {

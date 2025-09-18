@@ -19,6 +19,7 @@ Imports:
     geosphere,
     glue,
     ncdf4,
+    progressr,
     R6,
     sf,
     stars,
