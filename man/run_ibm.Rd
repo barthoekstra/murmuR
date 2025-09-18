@@ -65,3 +65,11 @@ of currently a combination of season, jobid and endogenous_heading
 }
 }
 
+\section{Development note}{
+
+\itemize{
+\item Make sure to first properly install the package to avoid running into all
+kinds of issues with futures-paralellisation
+}
+}
+
