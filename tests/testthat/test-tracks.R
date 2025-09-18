@@ -61,7 +61,7 @@ test_that("optional groundspeeds are added if present", {
     nbirds = 2,
     speeds = TRUE
   )
-  dt <- raw_tracks_to_datatable(mock)
+  dt <- raw_tracks_to_datatable(mock, groundspeeds = TRUE)
 
   expect_true("groundspeed" %in% names(dt))
   expect_equal(nrow(dt), 4)
@@ -69,8 +69,14 @@ test_that("optional groundspeeds are added if present", {
 
 test_that("optional directions are added if present", {
   mock <- make_mock_tracks(timesteps = 2, nbirds = 2, directions = TRUE)
-  dt <- raw_tracks_to_datatable(mock)
+  dt <- raw_tracks_to_datatable(mock, directions = TRUE)
 
   expect_true("direction" %in% names(dt))
   expect_equal(nrow(dt), 4)
+})
+
+test_that("warning if directions and/or speeds requested but not present", {
+  mock <- make_mock_tracks(timesteps = 2, nbirds = 2)
+  expect_warning(raw_tracks_to_datatable(mock, directions = TRUE))
+  expect_warning(raw_tracks_to_datatable(mock, groundspeeds = TRUE))
 })

@@ -4,10 +4,14 @@
 \alias{raw_tracks_to_datatable}
 \title{Convert raw simulation outputs to datatable}
 \usage{
-raw_tracks_to_datatable(x)
+raw_tracks_to_datatable(x, groundspeeds = FALSE, directions = FALSE)
 }
 \arguments{
 \item{x}{List of raw simulation outputs}
+
+\item{groundspeeds}{If TRUE retain simulation groundspeeds}
+
+\item{directions}{If TRUE retain simulation directions}
 }
 \value{
 data.table with columns \code{tidx}, \code{bird} (id), \code{x}, \code{y}, \code{state} and
