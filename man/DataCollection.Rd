@@ -100,16 +100,15 @@ Collect data for all given birds at current time step
 \subsection{Method \code{save()}}{
 Save the collected data to a given location
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{DataCollection$save(filepath, dt = FALSE)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{DataCollection$save(filepath, all_outputs = FALSE)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
 \if{html}{\out{<div class="arguments">}}
 \describe{
-\item{\code{filepath}}{File path to save results to}
+\item{\code{filepath}}{File path to save results to as RDS file}
 
-\item{\code{dt}}{Logical Should be saved as data.table object? TODO Implement
-TODO Implement saving more things in settings, in particular preferred dir}
+\item{\code{all_outputs}}{If TRUE, save groundspeeds and directions as well}
 }
 \if{html}{\out{</div>}}
 }

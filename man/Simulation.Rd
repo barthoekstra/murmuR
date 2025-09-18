@@ -87,13 +87,15 @@ Run simulations
 \subsection{Method \code{save()}}{
 Save simulation outputs to file
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Simulation$save(filepath)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{Simulation$save(filepath, all_outputs = FALSE)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
 \if{html}{\out{<div class="arguments">}}
 \describe{
 \item{\code{filepath}}{String. Filepath to RDS file to save outputs in.}
+
+\item{\code{all_outputs}}{Boolean. If TRUE, include groundspeeds and directions}
 }
 \if{html}{\out{</div>}}
 }
