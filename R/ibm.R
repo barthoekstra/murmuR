@@ -551,12 +551,14 @@ DataCollection <- R6::R6Class(
 
     #' @description
     #' Save the collected data to a given location
-    #' @param filepath File path to save results to
-    #' @param dt Logical Should be saved as data.table object? TODO Implement
-    #' TODO Implement saving more things in settings, in particular preferred dir
-    save = function(filepath, dt = FALSE) {
+    #' @param filepath File path to save results to as RDS file
+    #' @param all_outputs If TRUE, save groundspeeds and directions as well
+    save = function(filepath, all_outputs = FALSE) {
       data <- self$data
       data$settings <- self$settings
+      if (!all_outputs) {
+        data[c("groundspeeds", "directions")] <- NULL
+      }
       saveRDS(data, file = filepath)
     }
   )
@@ -672,8 +674,9 @@ Simulation <- R6::R6Class(
     #' @description
     #' Save simulation outputs to file
     #' @param filepath String. Filepath to RDS file to save outputs in.
-    save = function(filepath) {
-      self$data$save(filepath)
+    #' @param all_outputs Boolean. If TRUE, include groundspeeds and directions
+    save = function(filepath, all_outputs = FALSE) {
+      self$data$save(filepath, all_outputs)
       invisible(self)
     },
 
