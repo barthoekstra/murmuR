@@ -1,3 +1,7 @@
+#' @keywords internal
+#' @import data.table
+NULL
+
 .murmuR_default_options <- list(
   murmuR.ibm_pressurelevel = 850L, # Integer literal for pressure level in hPa
   murmuR.seasons = list(spring = 2:5, autumn = 8:11), # Months in seasons
