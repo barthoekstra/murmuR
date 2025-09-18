@@ -834,10 +834,13 @@ run_ibm <- function(
 
     sim <- Simulation$new(env, settings)
     sim$run()
-    sim$save(file.path(
-      tracks_dir,
-      glue::glue("{year}_{season}_{jobid}_{x}_{endo_heading}.RDS")
-    ))
+    sim$save(
+      file.path(
+        tracks_dir,
+        glue::glue("{year}_{season}_{jobid}_{x}_{endo_heading}.RDS")
+      ),
+      all_outputs = TRUE
+    )
 
     msg_end <- glue::glue("Finished simulation {x} of {nsims} at {Sys.time()}")
     message(msg_end)
