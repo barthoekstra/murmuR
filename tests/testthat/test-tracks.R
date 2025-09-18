@@ -80,3 +80,72 @@ test_that("warning if directions and/or speeds requested but not present", {
   expect_warning(raw_tracks_to_datatable(mock, directions = TRUE))
   expect_warning(raw_tracks_to_datatable(mock, groundspeeds = TRUE))
 })
+
+test_that("bind_tracks works with equal nbirds", {
+  sim1 <- make_mock_tracks(timesteps = 3, nbirds = 2)
+  sim2 <- make_mock_tracks(timesteps = 3, nbirds = 2)
+
+  combined <- bind_tracks(list(sim1, sim2))
+
+  expect_s3_class(combined, "data.table")
+  expect_true("sim_id" %in% names(combined))
+
+  # 3 timesteps * 2 birds * 2 sims = 12 rows
+  expect_equal(nrow(combined), 12)
+
+  # Bird IDs should be unique across sims
+  expect_equal(length(unique(combined$bird)), 4)
+  expect_setequal(combined$bird, 1:4)
+
+  # Sim IDs should be 1 and 2
+  expect_setequal(combined$sim_id, 1:2)
+})
+
+test_that("bind_tracks works with unequal nbirds", {
+  sim1 <- make_mock_tracks(timesteps = 2, nbirds = 3)
+  sim2 <- make_mock_tracks(timesteps = 2, nbirds = 2)
+
+  combined <- bind_tracks(list(sim1, sim2))
+
+  # 2*3 + 2*2 = 10 rows
+  expect_equal(nrow(combined), 10)
+
+  # Bird IDs should be unique and contiguous
+  expect_setequal(combined$bird, 1:5)
+
+  # Sim IDs should be 1 and 2
+  expect_setequal(combined$sim_id, 1:2)
+})
+
+test_that("bind_tracks works with single simulation", {
+  sim1 <- make_mock_tracks(timesteps = 3, nbirds = 2)
+
+  combined <- bind_tracks(list(sim1))
+
+  # Bird IDs should be unchanged (1:2)
+  expect_setequal(combined$bird, 1:2)
+  expect_setequal(combined$sim_id, 1)
+})
+
+test_that("bind_tracks works with single bird per sim", {
+  sim1 <- make_mock_tracks(timesteps = 2, nbirds = 1)
+  sim2 <- make_mock_tracks(timesteps = 2, nbirds = 1)
+
+  combined <- bind_tracks(list(sim1, sim2))
+
+  # Two birds total
+  expect_equal(length(unique(combined$bird)), 2)
+  expect_setequal(combined$bird, 1:2)
+})
+
+test_that("max bird ID equals total birds across simulations", {
+  sims <- list(
+    make_mock_tracks(timesteps = 2, nbirds = 3),
+    make_mock_tracks(timesteps = 2, nbirds = 5),
+    make_mock_tracks(timesteps = 2, nbirds = 2)
+  )
+
+  combined <- bind_tracks(sims)
+  expect_equal(max(combined$bird), 10)
+  expect_equal(length(unique(combined$bird)), 10)
+})

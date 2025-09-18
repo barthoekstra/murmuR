@@ -52,3 +52,33 @@ raw_tracks_to_datatable <- function(
 
   return(dt)
 }
+
+#' Bind simulation tracks into a data.table
+#'
+#' @param tracks_list List of raw simulation outputs
+#' @param ... Arguments passed to [raw_tracks_to_datatable()], i.e.
+#'   `groundspeeds = TRUE` or `directions = TRUE`.
+#'
+#' @returns data.table with columns `tidx`, `bird` (id), `x`, `y`, `state` and
+#'  optionally `groundspeed` and `direction`. `bird` has been adjusted so that
+#'  IDs remain unique across simulations. Adds `sim_id` to identify simulations.
+#' @export
+bind_tracks <- function(tracks_list, ...) {
+  assertthat::assert_that(is.list(tracks_list), length(tracks_list) > 0)
+
+  nbirds_vec <- vapply(
+    tracks_list,
+    function(x) dim(x$states)[2],
+    integer(1)
+  )
+
+  offsets <- c(0L, cumsum(utils::head(nbirds_vec, -1)))
+  dt_list <- lapply(seq_along(tracks_list), function(i) {
+    dt <- raw_tracks_to_datatable(tracks_list[[i]], ...)
+    data.table::set(dt, j = "bird", value = dt[["bird"]] + offsets[i])
+    dt[, "sim_id" := i]
+    dt
+  })
+
+  data.table::rbindlist(dt_list)
+}
