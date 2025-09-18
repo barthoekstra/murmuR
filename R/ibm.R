@@ -592,6 +592,10 @@ Simulation <- R6::R6Class(
 
       self$spawn_birds()
       self$data <- DataCollection$new(
+        self$env$time,
+        length(self$birds),
+        settings
+      )
       invisible(self)
     },
 
