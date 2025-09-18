@@ -601,7 +601,7 @@ Simulation <- R6::R6Class(
         # Sample spawn location
         # sample_bbox <- sf::st_bbox(sf::st_buffer(sf::st_as_sfc(env$bounds),
         #                                          units::set_units(0.05, degree)))
-        sample_bbox <- sf::st_bbox(env$bounds)
+        sample_bbox <- sf::st_bbox(self$env$bounds)
         if (self$settings$season == "autumn") {
           if (runif(1) > 0.5) {
             lat <- sample_bbox$ymax
@@ -825,7 +825,7 @@ run_ibm <- function(
     "verbose" = verbose
   )
 
-  runner <- function(x) {
+  runner <- function(x, settings, env) {
     msg_start <- glue::glue("Started simulation {x} of {nsims} at {Sys.time()}")
     message(msg_start)
 
@@ -847,9 +847,15 @@ run_ibm <- function(
 
   results <- if (parallel) {
     future::plan("multisession", workers = cores)
-    future.apply::future_lapply(seq_len(nsims), runner, future.seed = TRUE)
+    future.apply::future_lapply(
+      seq_len(nsims),
+      runner,
+      settings = settings,
+      env = env,
+      future.seed = TRUE
+    )
   } else {
-    lapply(seq_len(nsims), runner)
+    lapply(seq_len(nsims), runner, settings = settings, env = env)
   }
 
   end_time <- Sys.time()
