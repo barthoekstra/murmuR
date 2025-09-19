@@ -857,7 +857,8 @@ run_ibm <- function(
   }
 
   msg_start <- glue::glue(
-    "Starting {nsims} simulations environments at {Sys.time()}"
+    "Starting {nsims} simulations with a total of {nbirds * nsims} simulated \\
+    migrants at {Sys.time()}"
   )
   message(msg_start)
 
@@ -868,8 +869,8 @@ run_ibm <- function(
       future.apply::future_lapply(
         seq_len(nsims),
         function(x, ...) {
-          p()
           runner(x, ...)
+          p()
         },
         settings = settings,
         wind = wind,
@@ -886,14 +887,16 @@ run_ibm <- function(
       pressurelevel = pressurelevel
     )
   }
-  msg_end <- glue::glue(
-    "Finished {nsims} simulation environments at {Sys.time()}"
-  )
-  message(msg_end)
 
   end_time <- Sys.time()
   time_taken <- hms(as.numeric(difftime(end_time, start_time, units = 'secs')))
-  message(glue::glue("Time elapsed: {time_taken}"))
+
+  msg_end <- glue::glue(
+    "Finished {nsims} simulations with a total of {nbirds * nsims} simulated \\
+    migrants at {Sys.time()}
+    Time elapsed: {time_taken}"
+  )
+  message(msg_end)
 
   if (return_results) {
     return(results)
