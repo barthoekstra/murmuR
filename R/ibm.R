@@ -713,7 +713,8 @@ Simulation <- R6::R6Class(
 #'
 #' @param era5_files ERA5 pressure-level NetCDF files.
 #' @param tracks_dir Directory to write track RDS files into.
-#' @param cohort Named vector with `endogenous_heading`, `target_lat` and `target_lon`
+#' @param cohort Named vector with `name`, `season`, `endogenous_heading`,
+#'  `target_lat` and `target_lon`
 #' @param nbirds Number of birds per simulation.
 #' @param nsims Number of simulations (replicates).
 #' @param randomseed Optional RNG seed (integer). If NULL, do not set.
@@ -761,7 +762,7 @@ run_ibm <- function(
 
   assertthat::assert_that(dir.exists(tracks_dir))
   assertthat::assert_that(all(
-    c("endogenous_heading", "target_lat", "target_lon", "season") %in%
+    c("endogenous_heading", "target_lat", "target_lon", "season", "name") %in%
       names(cohort)
   ))
 
@@ -781,22 +782,50 @@ run_ibm <- function(
     )
   }
 
-  # Read and determine pressure-level index
-  read_pressure_index <- function(path, pressurelevel) {
+  # Read year and pressure level id
+  read_year_plid <- function(path, pressurelevel) {
     nc <- ncdf4::nc_open(path)
     on.exit(ncdf4::nc_close(nc))
 
+    year <- as.numeric(format(as.POSIXct(nc$dim$valid_time$vals)[[1]], "%Y"))
     pl_name <- nc$dim[grep("level", names(nc$dim))][[1]]$name
-    which(ncdf4::ncvar_get(nc, varid = "pressure_level") == pressurelevel)
+    plid <- which(ncdf4::ncvar_get(nc, varid = pl_name) == pressurelevel)
+    return(list(year = year, plid = plid))
   }
 
-  plid <- read_pressure_index(era5_files[[1]], pressurelevel)
+  year_plid <- read_year_plid(era5_files[[1]], pressurelevel)
+  year <- year_plid$year
+  cohort$year <- year
+
+  settings <- list(
+    num_birds = nbirds,
+    rngseed = randomseed,
+    season = season,
+    cohort = cohort,
+    endogenousheading = endo_heading,
+    prefdirstd = prefdirstd,
+    pressurelevel = pressurelevel,
+    targetpos = c(
+      "lon" = cohort[["target_lon"]],
+      "lat" = cohort[["target_lat"]]
+    ),
+    verbose = verbose
+  )
+
+  run_id <- function(settings, extra = NULL) {
+    key <- list(
+      package_version = as.character(utils::packageVersion("murmuR")),
+      settings = settings,
+      extra = extra
+    )
+    digest::digest(key, algo = "xxhash32", serialize = TRUE)
+  }
 
   read_winds <- function(x) {
     stars::read_mdim(
       x,
       variable = c("u", "v"),
-      offset = c(0, 0, plid, 0),
+      offset = c(0, 0, year_plid$plid, 0),
       count = c(NA, NA, 1, NA)
     )
   }
@@ -811,31 +840,11 @@ run_ibm <- function(
     wind <- stars::st_set_dimensions(wind, which = "valid_time", names = "time")
   }
 
-  year <- as.numeric(format(
-    stars::st_get_dimension_values(wind, "time")[[1]],
-    "%Y"
-  ))
-
   if (!is.null(timesteps)) {
     wind <- wind[,,,, timesteps]
   }
 
-  settings <- list(
-    "num_birds" = nbirds,
-    "rngseed" = randomseed,
-    "season" = season,
-    "cohort" = cohort,
-    "endogenousheading" = endo_heading,
-    "prefdirstd" = prefdirstd,
-    "pressurelevel" = pressurelevel,
-    "targetpos" = c(
-      "lon" = cohort[["target_lon"]],
-      "lat" = cohort[["target_lat"]]
-    ),
-    "verbose" = verbose
-  )
-
-  runner <- function(x, settings, wind, pressurelevel) {
+  runner <- function(x, settings, wind, pressurelevel, tracks_dir) {
     settings$rngseed <- settings$rngseed + x
 
     env <- Environment$new(wind, pressurelevel = pressurelevel)
@@ -844,7 +853,7 @@ run_ibm <- function(
     sim$save(
       file.path(
         tracks_dir,
-        glue::glue("{year}_{season}_{jobid}_{x}_{endo_heading}.RDS")
+        glue::glue("{year}_{season}_{name}_{x}_{endo_heading}.RDS")
       ),
       all_outputs = TRUE
     )
@@ -875,6 +884,7 @@ run_ibm <- function(
         settings = settings,
         wind = wind,
         pressurelevel = pressurelevel,
+        tracks_dir = tracks_dir,
         future.seed = TRUE
       )
     })
@@ -884,7 +894,8 @@ run_ibm <- function(
       runner,
       settings = settings,
       wind = wind,
-      pressurelevel = pressurelevel
+      pressurelevel = pressurelevel,
+      tracks_dir = tracks_dir
     )
   }
 
