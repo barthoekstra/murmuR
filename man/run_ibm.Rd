@@ -6,7 +6,6 @@
 \usage{
 run_ibm(
   era5_files,
-  tracks_dir,
   cohort,
   nbirds,
   nsims = future::availableCores() - 1,
@@ -18,15 +17,14 @@ run_ibm(
   pressurelevel = 850,
   parallel = TRUE,
   verbose = FALSE,
-  return_results = FALSE
+  ...
 )
 }
 \arguments{
 \item{era5_files}{ERA5 pressure-level NetCDF files.}
 
-\item{tracks_dir}{Directory to write track RDS files into.}
-
-\item{cohort}{Named vector with \code{endogenous_heading}, \code{target_lat} and \code{target_lon}}
+\item{cohort}{Named vector with \code{name}, \code{season}, \code{endogenous_heading},
+\code{target_lat} and \code{target_lon}}
 
 \item{nbirds}{Number of birds per simulation.}
 
@@ -47,6 +45,8 @@ run_ibm(
 \item{parallel}{Logical; if TRUE (default), run in parallel.}
 
 \item{verbose}{Logical; if TRUE, print verbose simulation steps}
+
+\item{tracks_dir}{Directory to write track RDS files into.}
 
 \item{return_results}{Logical; if TRUE, return Simulation object}
 }

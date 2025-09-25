@@ -605,8 +605,6 @@ Simulation <- R6::R6Class(
       self$birds <- list()
       for (i in 1:self$settings$num_birds) {
         # Sample spawn location
-        # sample_bbox <- sf::st_bbox(sf::st_buffer(sf::st_as_sfc(env$bounds),
-        #                                          units::set_units(0.05, degree)))
         sample_bbox <- sf::st_bbox(self$env$bounds)
         if (self$settings$season == "autumn") {
           if (runif(1) > 0.5) {
@@ -743,7 +741,6 @@ Simulation <- R6::R6Class(
 #' @export
 run_ibm <- function(
   era5_files,
-  tracks_dir,
   cohort,
   nbirds,
   nsims = future::availableCores() - 1,
@@ -755,32 +752,15 @@ run_ibm <- function(
   pressurelevel = 850,
   parallel = TRUE,
   verbose = FALSE,
-  return_results = FALSE
+  ...
 ) {
   start_time <- Sys.time()
   sf::sf_use_s2(FALSE)
 
-  assertthat::assert_that(dir.exists(tracks_dir))
   assertthat::assert_that(all(
     c("endogenous_heading", "target_lat", "target_lon", "season", "name") %in%
       names(cohort)
   ))
-
-  # Basic sanity checks
-  # TODO Could perhaps be moved to options setting or alternative stage
-  endo_heading <- cohort[["endogenous_heading"]]
-  season <- cohort[["season"]]
-  spring_endo_dirs <- (endo_heading > 0 && endo_heading < 120)
-  autumn_endo_dirs <- (endo_heading > 120 && endo_heading < 300)
-  if (season == "spring" && !spring_endo_dirs) {
-    stop(
-      "Endogenous heading in spring does not correspond to likely spring migration direction"
-    )
-  } else if (season == "autumn" && !autumn_endo_dirs) {
-    stop(
-      "Endogenous heading in autumn does not correspond to likely autumn migration direction"
-    )
-  }
 
   # Read year and pressure level id
   read_year_plid <- function(path, pressurelevel) {
@@ -800,9 +780,9 @@ run_ibm <- function(
   settings <- list(
     num_birds = nbirds,
     rngseed = randomseed,
-    season = season,
+    season = cohort[["season"]],
     cohort = cohort,
-    endogenousheading = endo_heading,
+    endogenousheading = cohort[["endo_heading"]],
     prefdirstd = prefdirstd,
     pressurelevel = pressurelevel,
     targetpos = c(
@@ -811,15 +791,6 @@ run_ibm <- function(
     ),
     verbose = verbose
   )
-
-  run_id <- function(settings, extra = NULL) {
-    key <- list(
-      package_version = as.character(utils::packageVersion("murmuR")),
-      settings = settings,
-      extra = extra
-    )
-    digest::digest(key, algo = "xxhash32", serialize = TRUE)
-  }
 
   read_winds <- function(x) {
     stars::read_mdim(
@@ -850,19 +821,8 @@ run_ibm <- function(
     env <- Environment$new(wind, pressurelevel = pressurelevel)
     sim <- Simulation$new(env, settings)
     sim$run()
-    sim$save(
-      file.path(
-        tracks_dir,
-        glue::glue("{year}_{season}_{name}_{x}_{endo_heading}.RDS")
-      ),
-      all_outputs = TRUE
-    )
 
-    if (return_results) {
-      sim
-    } else {
-      invisible(NULL)
-    }
+    return(sim)
   }
 
   msg_start <- glue::glue(
@@ -871,31 +831,30 @@ run_ibm <- function(
   )
   message(msg_start)
 
-  results <- if (parallel) {
+  if (parallel) {
     progressr::with_progress({
       p <- progressr::progressor(along = seq_len(nsims))
 
-      future.apply::future_lapply(
+      results <- future.apply::future_lapply(
         seq_len(nsims),
         function(x, ...) {
-          runner(x, ...)
+          res <- runner(x, ...)
           p()
+          res
         },
         settings = settings,
         wind = wind,
         pressurelevel = pressurelevel,
-        tracks_dir = tracks_dir,
         future.seed = TRUE
       )
     })
   } else {
-    lapply(
+    results <- lapply(
       seq_len(nsims),
       runner,
       settings = settings,
       wind = wind,
-      pressurelevel = pressurelevel,
-      tracks_dir = tracks_dir
+      pressurelevel = pressurelevel
     )
   }
 
@@ -909,11 +868,10 @@ run_ibm <- function(
   )
   message(msg_end)
 
-  if (return_results) {
-    return(results)
-  } else {
-    invisible(NULL)
-  }
+  track_list <- lapply(results, function(sim) sim$data$data)
+  results <- bind_tracks(track_list, ...)
+
+  return(results)
 }
 
 
