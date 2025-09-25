@@ -17,6 +17,7 @@ Imports:
     future,
     future.apply,
     geosphere,
+    ggplot2,
     glue,
     ncdf4,
     progressr,
