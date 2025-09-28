@@ -2,74 +2,97 @@
 % Please edit documentation in R/ibm.R
 \name{run_ibm}
 \alias{run_ibm}
-\title{Run IBM simulations}
+\title{Run individual-based model simulations}
 \usage{
 run_ibm(
   era5_files,
   cohort,
   nbirds,
-  nsims = future::availableCores() - 1,
+  nsims = 1,
+  pressurelevel = 850,
   randomseed = NULL,
   timesteps = NULL,
-  jobid = 1,
-  cores = future::availableCores() - 1,
   prefdirstd = 5,
-  pressurelevel = 850,
-  parallel = TRUE,
   verbose = FALSE,
   ...
 )
 }
 \arguments{
-\item{era5_files}{ERA5 pressure-level NetCDF files.}
+\item{era5_files}{Character vector of file paths to ERA5
+pressure-level NetCDF files.}
 
-\item{cohort}{Named vector with \code{name}, \code{season}, \code{endogenous_heading},
-\code{target_lat} and \code{target_lon}}
+\item{cohort}{A named list describing the simulated cohort. Must
+include \code{name}, \code{season}, \code{endogenous_heading}, \code{target_lat},
+and \code{target_lon}.}
 
-\item{nbirds}{Number of birds per simulation.}
+\item{nbirds}{Number of individuals per simulation replicate.}
 
-\item{nsims}{Number of simulations (replicates).}
+\item{nsims}{Number of simulation replicates. Defaults to 1.}
 
-\item{randomseed}{Optional RNG seed (integer). If NULL, do not set.}
+\item{pressurelevel}{Numeric; ERA5 pressure level in hPa (default is 850).}
 
-\item{timesteps}{Optional integer range, clip time dimension to this range}
+\item{randomseed}{Optional integer random seed. If \code{NULL} (the default),
+no seed is set.}
 
-\item{jobid}{Integer used in filenames to identify job ID.}
+\item{timesteps}{Optional integer vector. If supplied, clips the time
+dimension of the wind fields to these indices.}
 
-\item{cores}{Number of cores to use (for \code{future.apply::future_lapply}).}
+\item{prefdirstd}{Numeric; standard deviation (degrees) around the
+preferred migration direction. Defaults to 5.}
 
-\item{prefdirstd}{Preferred-direction SD (deg).}
+\item{verbose}{Logical; if \code{TRUE}, print progress messages from the
+simulation engine. Defaults to \code{FALSE}.}
 
-\item{pressurelevel}{ERA5 pressure level (hPa).}
-
-\item{parallel}{Logical; if TRUE (default), run in parallel.}
-
-\item{verbose}{Logical; if TRUE, print verbose simulation steps}
-
-\item{tracks_dir}{Directory to write track RDS files into.}
-
-\item{return_results}{Logical; if TRUE, return Simulation object}
+\item{...}{Additional options passed to \code{\link[=bind_tracks]{bind_tracks()}}, e.g.
+\code{groundspeeds = TRUE} or \code{directions = TRUE} to retain these
+variables in the output.}
 }
 \value{
-(Invisibly) a list of results or NULL; files are written to disk.
-if return_results is TRUE, \code{nsims} Simulation objects will be returned
+A \code{data.table} with one row per bird per timestep. Columns include:
+\itemize{
+\item \code{tidx}: time index
+\item \code{bird}: bird ID
+\item \code{x}, \code{y}: longitude and latitude
+\item \code{state}: bird state (0 = grounded, 1 = flying, -1 = left simulation area)
+\item \code{sim_id}: simulation replicate ID
+Additional columns may be included if requested via \code{...}.
+}
 }
 \description{
-Run IBM simulations
+Simulate the movement of cohorts of migratory birds using ERA5
+pressure-level wind fields as input. The function sets up an
+environment, spawns the specified number of individuals, and
+runs repeated simulations (replicates). Results are returned as
+a tidy \code{data.table} suitable for further analysis.
 }
-\section{TODO}{
+\details{
+Parallel execution is handled entirely by the \strong{future} ecosystem.
+By default, simulations run sequentially (\code{future::plan("sequential")}).
+To enable parallelism, call \code{\link[future:plan]{future::plan()}} before \code{run_ibm()}, e.g.:
 
-\itemize{
-\item Add functionality to name cohorts so file scan be saved with names instead
-of currently a combination of season, jobid and endogenous_heading
-}
-}
+\if{html}{\out{<div class="sourceCode">}}\preformatted{future::plan("multisession", workers = future::availableCores() - 1)
+out <- run_ibm(era5_files, cohort, nbirds = 100, nsims = 10)
+}\if{html}{\out{</div>}}
 
-\section{Development note}{
-
-\itemize{
-\item Make sure to first properly install the package to avoid running into all
-kinds of issues with futures-paralellisation
+Workers launched in parallel can only access installed packages.
+If you are developing \code{murmuR} with \code{devtools::load_all()}, run in
+sequential mode or install the package locally before switching to
+parallel execution.
 }
+\section{Example}{
+
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{files <- list.files("path/to/era5", pattern = "*.nc", full.names = TRUE)
+cohort <- list(
+  name = "sw",
+  season = "autumn",
+  endogenous_heading = 215,
+  target_lat = 36,
+  target_lon = -5
+)
+
+# run 2 birds across 3 replicates for 2 days
+run_ibm(files, cohort, nbirds = 2, nsims = 3, timesteps = 1:48)
+}\if{html}{\out{</div>}}
 }
 

@@ -707,60 +707,110 @@ Simulation <- R6::R6Class(
   )
 )
 
-#' Run IBM simulations
+#' Run individual-based model simulations
 #'
-#' @param era5_files ERA5 pressure-level NetCDF files.
-#' @param tracks_dir Directory to write track RDS files into.
-#' @param cohort Named vector with `name`, `season`, `endogenous_heading`,
-#'  `target_lat` and `target_lon`
-#' @param nbirds Number of birds per simulation.
-#' @param nsims Number of simulations (replicates).
-#' @param randomseed Optional RNG seed (integer). If NULL, do not set.
-#' @param timesteps Optional integer range, clip time dimension to this range
-#' @param jobid Integer used in filenames to identify job ID.
-#' @param cores Number of cores to use (for `future.apply::future_lapply`).
-#' @param prefdirstd Preferred-direction SD (deg).
-#' @param pressurelevel ERA5 pressure level (hPa).
-#' @param parallel Logical; if TRUE (default), run in parallel.
-#' @param verbose Logical; if TRUE, print verbose simulation steps
-#' @param return_results Logical; if TRUE, return Simulation object
+#' Simulate the movement of cohorts of migratory birds using ERA5
+#' pressure-level wind fields as input. The function sets up an
+#' environment, spawns the specified number of individuals, and
+#' runs repeated simulations (replicates). Results are returned as
+#' a tidy `data.table` suitable for further analysis.
 #'
-#' @return (Invisibly) a list of results or NULL; files are written to disk.
-#'  if return_results is TRUE, `nsims` Simulation objects will be returned
+#' @param era5_files Character vector of file paths to ERA5
+#'   pressure-level NetCDF files.
+#' @param cohort A named list describing the simulated cohort. Must
+#'   include `name`, `season`, `endogenous_heading`, `target_lat`,
+#'   and `target_lon`.
+#' @param nbirds Number of individuals per simulation replicate.
+#' @param nsims Number of simulation replicates. Defaults to 1.
+#' @param pressurelevel Numeric; ERA5 pressure level in hPa (default is 850).
+#' @param randomseed Optional integer random seed. If `NULL` (the default),
+#'   no seed is set.
+#' @param timesteps Optional integer vector. If supplied, clips the time
+#'   dimension of the wind fields to these indices.
+#' @param prefdirstd Numeric; standard deviation (degrees) around the
+#'   preferred migration direction. Defaults to 5.
+#' @param verbose Logical; if `TRUE`, print progress messages from the
+#'   simulation engine. Defaults to `FALSE`.
+#' @param ... Additional options passed to [bind_tracks()], e.g.
+#'   `groundspeeds = TRUE` or `directions = TRUE` to retain these
+#'   variables in the output.
 #'
-#' @section TODO:
+#' @return A `data.table` with one row per bird per timestep. Columns include:
+#'   - `tidx`: time index
+#'   - `bird`: bird ID
+#'   - `x`, `y`: longitude and latitude
+#'   - `state`: bird state (0 = grounded, 1 = flying, -1 = left simulation area)
+#'   - `sim_id`: simulation replicate ID
+#'   Additional columns may be included if requested via `...`.
 #'
-#'  - Add functionality to name cohorts so file scan be saved with names instead
-#'    of currently a combination of season, jobid and endogenous_heading
+#' @details
+#' Parallel execution is handled entirely by the **future** ecosystem.
+#' By default, simulations run sequentially (`future::plan("sequential")`).
+#' To enable parallelism, call [future::plan()] before `run_ibm()`, e.g.:
 #'
-#' @section Development note:
+#' ```
+#' future::plan("multisession", workers = future::availableCores() - 1)
+#' out <- run_ibm(era5_files, cohort, nbirds = 100, nsims = 10)
+#' ```
 #'
-#'  - Make sure to first properly install the package to avoid running into all
-#'    kinds of issues with futures-paralellisation
+#' Workers launched in parallel can only access installed packages.
+#' If you are developing `murmuR` with `devtools::load_all()`, run in
+#' sequential mode or install the package locally before switching to
+#' parallel execution.
+#'
+#' @section Example:
+#' ```
+#' files <- list.files("path/to/era5", pattern = "*.nc", full.names = TRUE)
+#' cohort <- list(
+#'   name = "sw",
+#'   season = "autumn",
+#'   endogenous_heading = 215,
+#'   target_lat = 36,
+#'   target_lon = -5
+#' )
+#'
+#' # run 2 birds across 3 replicates for 2 days
+#' run_ibm(files, cohort, nbirds = 2, nsims = 3, timesteps = 1:48)
+#' ```
 #'
 #' @export
 run_ibm <- function(
   era5_files,
   cohort,
   nbirds,
-  nsims = future::availableCores() - 1,
+  nsims = 1,
+  pressurelevel = 850,
   randomseed = NULL,
   timesteps = NULL,
-  jobid = 1,
-  cores = future::availableCores() - 1,
   prefdirstd = 5,
-  pressurelevel = 850,
-  parallel = TRUE,
   verbose = FALSE,
   ...
 ) {
   start_time <- Sys.time()
   sf::sf_use_s2(FALSE)
 
-  assertthat::assert_that(all(
-    c("endogenous_heading", "target_lat", "target_lon", "season", "name") %in%
-      names(cohort)
-  ))
+  assertthat::assert_that(
+    assertthat::has_name(cohort, "endogenous_heading"),
+    assertthat::has_name(cohort, "target_lat"),
+    assertthat::has_name(cohort, "target_lon"),
+    assertthat::has_name(cohort, "season"),
+    assertthat::has_name(cohort, "name")
+  )
+
+  if (inherits(future::plan(), "sequential")) {
+    message(
+      "Note: running sequentially. Use future::plan(multisession) or similar to enable parallelism."
+    )
+  }
+
+  if (!inherits(future::plan(), "sequential")) {
+    if (!dirname(system.file(package = "murmuR")) %in% .libPaths()) {
+      stop(
+        "Parallel execution requires 'murmuR' to be installed. ",
+        "Please install package before retrying."
+      )
+    }
+  }
 
   # Read year and pressure level id
   read_year_plid <- function(path, pressurelevel) {
@@ -782,7 +832,7 @@ run_ibm <- function(
     rngseed = randomseed,
     season = cohort[["season"]],
     cohort = cohort,
-    endogenousheading = cohort[["endo_heading"]],
+    endogenousheading = cohort[["endogenous_heading"]],
     prefdirstd = prefdirstd,
     pressurelevel = pressurelevel,
     targetpos = c(
@@ -815,8 +865,10 @@ run_ibm <- function(
     wind <- wind[,,,, timesteps]
   }
 
-  runner <- function(x, settings, wind, pressurelevel, tracks_dir) {
-    settings$rngseed <- settings$rngseed + x
+  runner <- function(x, settings, wind, pressurelevel) {
+    if (!is.null(settings$rngseed)) {
+      settings$rngseed <- settings$rngseed + x
+    }
 
     env <- Environment$new(wind, pressurelevel = pressurelevel)
     sim <- Simulation$new(env, settings)
@@ -831,32 +883,22 @@ run_ibm <- function(
   )
   message(msg_start)
 
-  if (parallel) {
-    progressr::with_progress({
-      p <- progressr::progressor(along = seq_len(nsims))
+  progressr::with_progress({
+    p <- progressr::progressor(along = seq_len(nsims))
 
-      results <- future.apply::future_lapply(
-        seq_len(nsims),
-        function(x, ...) {
-          res <- runner(x, ...)
-          p()
-          res
-        },
-        settings = settings,
-        wind = wind,
-        pressurelevel = pressurelevel,
-        future.seed = TRUE
-      )
-    })
-  } else {
-    results <- lapply(
+    results <- future.apply::future_lapply(
       seq_len(nsims),
-      runner,
+      function(x, ...) {
+        res <- runner(x, ...)
+        p()
+        res
+      },
       settings = settings,
       wind = wind,
-      pressurelevel = pressurelevel
+      pressurelevel = pressurelevel,
+      future.seed = TRUE
     )
-  }
+  })
 
   end_time <- Sys.time()
   time_taken <- hms(as.numeric(difftime(end_time, start_time, units = 'secs')))
