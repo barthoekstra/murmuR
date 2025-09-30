@@ -8,7 +8,8 @@
 #'   `x` (longitude), `y` (latitude), and `datetime`.
 #' @param era5_files Character vector of file paths to ERA5 NetCDF files
 #'   (pressure-level).
-#' @param pressure_level Numeric; pressure level in hPa to subset to.
+#' @param pressure_level Numeric; pressure level in hPa to subset to. Defaults
+#'   to `850`.
 #'
 #' @return An `sf` object containing the original `tracks` columns plus
 #'   additional columns with instantaneous ECMWF variables. Extracted
@@ -20,19 +21,16 @@
 #' interpolates values in time at each track location.
 #'
 #' @export
-annotate_ecmwf_sl <- function(tracks, era5_files, pressure_level = NULL) {
+annotate_ecmwf_sl <- function(tracks, era5_files, pressure_level = 850) {
+  if (is.null(pressure_level)) {
+    stop("Select pressure level to annotate. Multi-level extract not possible.")
+  }
+
   tracks <- tracks_as_sf(tracks)
   bbox <- bbox_from_tracks(tracks)
 
-  ecmwf_stars <- do.call(
-    "c",
-    lapply(
-      era5_files,
-      read_nc_subset,
-      bbox = bbox,
-      pressure_level = pressure_level
-    )
-  )
+  ecmwf_stars <- lapply(era5_files, read_nc_subset, bbox, pressure_level)
+  ecmwf_stars <- do.call("c", ecmwf_stars)
   sf::st_crs(ecmwf_stars) <- 4326
   ecmwf_stars <- sf::st_crop(ecmwf_stars, bbox)
 
