@@ -31,6 +31,13 @@ raw_tracks_to_datatable <- function(
   states_vec <- as.vector(x$states)
   dt[, "state" := states_vec]
 
+  # Datetime might not be present
+  if ("time" %in% names(x)) {
+    times_vec <- rep(as.POSIXct(as.vector(x$time), tz = "UTC"), times = nbirds)
+    dt[, "datetime" := times_vec]
+    setcolorder(dt, c("tidx", "datetime", "bird", "x", "y", "state"))
+  }
+
   # Groundspeeds and directions are optional
   if (groundspeeds) {
     if (!is.null(x$groundspeeds)) {
@@ -60,8 +67,10 @@ raw_tracks_to_datatable <- function(
 #'   `groundspeeds = TRUE` or `directions = TRUE`.
 #'
 #' @returns data.table with columns `tidx`, `bird` (id), `x`, `y`, `state` and
-#'  optionally `groundspeed` and `direction`. `bird` has been adjusted so that
-#'  IDs remain unique across simulations. Adds `sim_id` to identify simulations.
+#'  optionally `datetime`, `groundspeed` and `direction`. `bird` has been
+#'  adjusted so that IDs remain unique across simulations. Adds `sim_id` to
+#'  identify simulations.
+#'
 #' @export
 bind_tracks <- function(tracks_list, ...) {
   assertthat::assert_that(is.list(tracks_list), length(tracks_list) > 0)

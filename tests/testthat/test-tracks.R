@@ -2,7 +2,8 @@ make_mock_tracks <- function(
   timesteps = 3,
   nbirds = 2,
   speeds = FALSE,
-  directions = FALSE
+  directions = FALSE,
+  datetime = FALSE
 ) {
   mock <- list(
     trajectories = array(
@@ -30,6 +31,15 @@ make_mock_tracks <- function(
       nrow = timesteps,
       ncol = nbirds
     )
+  }
+
+  if (datetime) {
+    mock$time <- seq(
+      as.POSIXct("2024-08-01 00:00:00", tz = "UTC"),
+      by = 60,
+      length.out = timesteps
+    )
+    mock$time <- as.POSIXct(mock$time, tz = "UTC")
   }
 
   mock
@@ -72,6 +82,14 @@ test_that("optional directions are added if present", {
   dt <- raw_tracks_to_datatable(mock, directions = TRUE)
 
   expect_true("direction" %in% names(dt))
+  expect_equal(nrow(dt), 4)
+})
+
+test_that("optional datetimes are added if present", {
+  mock <- make_mock_tracks(timesteps = 2, nbirds = 2, datetime = TRUE)
+  dt <- raw_tracks_to_datatable(mock)
+
+  expect_true("datetime" %in% names(dt))
   expect_equal(nrow(dt), 4)
 })
 

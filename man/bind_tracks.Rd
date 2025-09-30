@@ -14,8 +14,9 @@ bind_tracks(tracks_list, ...)
 }
 \value{
 data.table with columns \code{tidx}, \code{bird} (id), \code{x}, \code{y}, \code{state} and
-optionally \code{groundspeed} and \code{direction}. \code{bird} has been adjusted so that
-IDs remain unique across simulations. Adds \code{sim_id} to identify simulations.
+optionally \code{datetime}, \code{groundspeed} and \code{direction}. \code{bird} has been
+adjusted so that IDs remain unique across simulations. Adds \code{sim_id} to
+identify simulations.
 }
 \description{
 Bind simulation tracks into a data.table

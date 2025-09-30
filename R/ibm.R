@@ -532,7 +532,11 @@ DataCollection <- R6::R6Class(
           data = NA,
           dim = c(self$timesteps, self$num_birds)
         ),
-        "directions" = array(data = NA, dim = c(self$timesteps, self$num_birds))
+        "directions" = array(
+          data = NA,
+          dim = c(self$timesteps, self$num_birds)
+        ),
+        "time" = array(data = NA, dim = self$timesteps)
       )
     },
 
@@ -546,6 +550,7 @@ DataCollection <- R6::R6Class(
         self$data$states[tidx, bird$id] <- bird$state
         self$data$groundspeeds[tidx, bird$id] <- bird$groundspeed
         self$data$directions[tidx, bird$id] <- bird$dir_north
+        self$data$time[tidx] <- self$time[tidx]
       }
     },
 
