@@ -1,45 +1,100 @@
-#' Annotate tracks with instantaneous ECMWF variables
+#' Annotate tracks with instantaneous ECMWF (ERA5) variables
 #'
-#' Extracts values from ERA5 pressure-level NetCDF files for each
-#' spatio-temporal track location. The values are interpolated in time
-#' to match the track's timestamps.
+#' This function extracts **instantaneous meteorological variables** from
+#' ERA5 pressure-level NetCDF files along a spatio-temporal track. For each
+#' track location, values are spatially extracted and linearly interpolated
+#' in time to match the track's timestamps.
 #'
-#' @param tracks A data frame or `sf` object with at least columns
-#'   `x` (longitude), `y` (latitude), and `datetime`.
+#' @param tracks A `data.frame` or `sf` object containing at least the columns:
+#'   - `x`: Longitude in decimal degrees
+#'   - `y`: Latitude in decimal degrees
+#'   - `datetime`: POSIXct timestamps for each track position
+#'   Additional columns are preserved in the output.
+#'
 #' @param era5_files Character vector of file paths to ERA5 NetCDF files
-#'   (pressure-level).
-#' @param pressure_level Numeric; pressure level in hPa to subset to. Defaults
-#'   to `850`.
+#'   (pressure-level data). Files must include standard ERA5 dimensions
+#'   (`longitude`, `latitude`, `level`, and `time` or `valid_time`).
 #'
-#' @return An `sf` object containing the original `tracks` columns plus
-#'   additional columns with instantaneous ECMWF variables. Extracted
+#' @param pressure_level Numeric (in hPa). The pressure level to subset
+#'   before extraction. Defaults to `850`. If `NULL`, all levels are used
+#'   and vertical profiles are computed instead (via
+#'   [calc_ecmwf_vertical_profiles()]).
+#'
+#' @return An `sf` object with the original `tracks` columns plus additional
+#'   columns containing interpolated instantaneous ECMWF variables. Extracted
 #'   variable names are prefixed with `"inst_"`.
 #'
 #' @details
-#' The function converts the input tracks to an `sf` object, computes
-#' a bounding box around them, subsets the ERA5 files accordingly, and
-#' interpolates values in time at each track location.
+#' The function performs the following steps:
+#' 1. Converts the input to an `sf` object and determines its spatial extent.
+#' 2. Subsets each ERA5 NetCDF file to the track's bounding box (and optionally,
+#'    the requested pressure level).
+#' 3. Extracts ECMWF variable values at each spatio-temporal track position,
+#'    interpolating linearly in time.
+#' 4. Returns the track data with added instantaneous ECMWF variables.
+#'
+#' When `pressure_level` is `NULL`, the function instead computes vertical
+#' profiles per timestamp (via `calc_ecmwf_vertical_profiles()`) across all ERA5
+#' pressure levels.
 #'
 #' @export
-annotate_ecmwf_sl <- function(tracks, era5_files, pressure_level = 850) {
-  if (is.null(pressure_level)) {
-    stop("Select pressure level to annotate. Multi-level extract not possible.")
-  }
-
+annotate_ecmwf_inst <- function(tracks, era5_files, pressure_level = 850) {
   tracks <- tracks_as_sf(tracks)
   bbox <- bbox_from_tracks(tracks)
 
-  ecmwf_stars <- lapply(era5_files, read_nc_subset, bbox, pressure_level)
-  ecmwf_stars <- do.call("c", ecmwf_stars)
-  sf::st_crs(ecmwf_stars) <- 4326
-  ecmwf_stars <- sf::st_crop(ecmwf_stars, bbox)
+  if (!is.null(pressure_level)) {
+    ecmwf_stars <- lapply(era5_files, read_nc_subset, bbox, pressure_level)
+    ecmwf_stars <- do.call("c", ecmwf_stars)
 
-  annotations <- stars::st_extract(
-    ecmwf_stars,
-    tracks,
-    time_column = "datetime",
-    interpolate_time = TRUE
-  )
+    annotations <- stars::st_extract(
+      ecmwf_stars,
+      tracks,
+      time_column = "datetime",
+      interpolate_time = TRUE
+    )
+  } else {
+    # It is most practical to loop over ERA5 files and then process each file
+    # in parallel chunks
+    annotations_list <- lapply(era5_files, function(f) {
+      # Only load era5_file fully if track datetimes are present
+      nc_info <- ncdf4::nc_open(f, write = FALSE)
+
+      timenames <- c("time", "valid_time")
+      timename <- timenames[which(timenames %in% names(nc_info$dim))]
+      dts <- as.POSIXct(ncdf4::ncvar_get(nc_info, "valid_time"), tz = "UTC")
+      ncdf4::nc_close(nc_info)
+
+      if (!any(tracks$datetime %in% dts)) {
+        return(NULL)
+      }
+
+      tidx_start <- which(min(tracks$datetime) == dts)
+      tidx_end <- which(max(tracks$datetime) == dts)
+      tidx_sel <- c(tidx_start, tidx_end)
+
+      ecmwf <- read_nc_subset(
+        f,
+        bbox = bbox,
+        pressure_level = NULL,
+        tidx = tidx_sel
+      )
+      ecmwf <- add_geopot_height(ecmwf)
+      vp_ecmwf <- calc_ecmwf_vertical_profiles(ecmwf)
+      rm(ecmwf)
+
+      annotations <- stars::st_extract(
+        vp_ecmwf,
+        tracks,
+        time_column = "datetime",
+        interpolate_time = TRUE
+      )
+
+      annotations
+    })
+
+    annotations <- do.call(dplyr::bind_rows, annotations_list)
+  }
+
   annotations$geometry <- NULL
   annotations$datetime <- NULL
   annotations$time <- NULL
@@ -122,23 +177,25 @@ build_ncsub <- function(
   lat_count,
   has_level,
   pressure_level,
-  pressure_levels
+  pressure_levels,
+  tidx_start = 1,
+  tidx_end = NA
 ) {
   if (has_level && !is.null(pressure_level)) {
     level_index <- which(pressure_levels == pressure_level)
     cbind(
-      start = c(lon_start, lat_start, level_index, 1),
-      count = c(lon_count, lat_count, 1, NA)
+      start = c(lon_start, lat_start, level_index, tidx_start),
+      count = c(lon_count, lat_count, 1, tidx_end)
     )
   } else if (has_level && is.null(pressure_level)) {
     cbind(
-      start = c(lon_start, lat_start, 1, 1),
-      count = c(lon_count, lat_count, NA, NA)
+      start = c(lon_start, lat_start, 1, tidx_start),
+      count = c(lon_count, lat_count, NA, tidx_end)
     )
   } else {
     cbind(
-      start = c(lon_start, lat_start, 1),
-      count = c(lon_count, lat_count, NA)
+      start = c(lon_start, lat_start, tidx_start),
+      count = c(lon_count, lat_count, tidx_end)
     )
   }
 }
@@ -154,6 +211,7 @@ build_ncsub <- function(
 #'   `c(xmin, ymin, xmax, ymax)` in longitude/latitude coordinates.
 #' @param pressure_level Numeric pressure level (hPa) to extract. If `NULL`,
 #'   all levels are read (for pressure-level files). Defaults to `850`.
+#' @param tidx Vector of integer start and end time indexes.
 #'
 #' @return A `stars` object containing the subset of the ERA5 file with
 #'   dimensions restricted to the specified bounding box and, if applicable,
@@ -167,20 +225,13 @@ build_ncsub <- function(
 #' - If the file contains a vertical dimension (`level` or `pressure_level`),
 #'   it is standardized to `"level"`.
 #'
-#' @examples
-#' \dontrun{
-#' file <- "era5_pressure_levels_20210101.nc"
-#' bbox <- c(-10, 35, 10, 55) # Western Europe
-#'
-#' # Read 850 hPa level
-#' subset <- read_nc_subset(file, bbox, pressure_level = 850)
-#'
-#' # Read all levels
-#' subset_all <- read_nc_subset(file, bbox, pressure_level = NULL)
-#' }
-#'
 #' @keywords internal
-read_nc_subset <- function(era5_file, bbox, pressure_level = 850) {
+read_nc_subset <- function(
+  era5_file,
+  bbox,
+  pressure_level = 850,
+  tidx = c(1, NA)
+) {
   nc_info <- ncdf4::nc_open(era5_file, write = FALSE)
 
   lon_values <- ncdf4::ncvar_get(nc_info, "longitude")
@@ -218,7 +269,9 @@ read_nc_subset <- function(era5_file, bbox, pressure_level = 850) {
     idx$lat_count,
     has_level,
     pressure_level,
-    pressure_levels
+    pressure_levels,
+    tidx[[1]],
+    tidx[[2]]
   )
 
   ncdf4::nc_close(nc_info)
@@ -231,193 +284,26 @@ read_nc_subset <- function(era5_file, bbox, pressure_level = 850) {
     ncs <- stars::st_set_dimensions(ncs, which = levelname, names = "level")
   }
 
+  sf::st_crs(ncs) <- 4326
+  ncs <- sf::st_crop(ncs, bbox)
+
   return(ncs)
 }
 
-
-# annotate_ecmwf_sl_old <- function(tracks, year, month, file.out) {
-#   tracks %>%
-#     st_as_sf(coords = c("x", "y"), remove = FALSE) %>%
-#     st_set_crs(4326) %>%
-#     filter(
-#       datetime >=
-#         ymd_hms(paste0(year, "-", sprintf("%02d", month), "-01 00:00:00")) &
-#         datetime <
-#           ymd_hms(paste0(year, "-", sprintf("%02d", month + 1), "-01 00:00:00"))
-#     ) %>%
-#     identity() -> tracks
-#
-#   ecmwf_sl_file <- paste0(
-#     "data/ecmwf-era5-singlelevels/",
-#     year,
-#     "/",
-#     year,
-#     sprintf("%02d", month),
-#     ".nc"
-#   )
-#
-#   # Determine crop bounds
-#   bbox <- st_bbox(tracks)
-#   buffer_deg <- 0.25
-#   bbox_extended <- c(
-#     bbox[1] - buffer_deg,
-#     bbox[2] - buffer_deg,
-#     bbox[3] + buffer_deg,
-#     bbox[4] + buffer_deg
-#   )
-#   bbox <- st_bbox(bbox_extended, crs = st_crs(4326))
-#
-#   system(paste(
-#     "echo '",
-#     paste0(
-#       "Single level: ",
-#       paste0(
-#         "data/ecmwf-era5-singlelevels/",
-#         year,
-#         sprintf("%02d", month),
-#         ".nc"
-#       )
-#     ),
-#     "'"
-#   ))
-#   gc()
-#
-#   ecmwf_sl <- read_nc_subset(ecmwf_sl_file, bbox)
-#
-#   # Dimension correction check and handling
-#   if (all(c("longitude", "latitude") %in% names(st_dimensions(ecmwf_sl)))) {
-#     xdim <- "longitude"
-#     ydim <- "latitude"
-#   } else {
-#     xdim <- "x"
-#     ydim <- "y"
-#   }
-#
-#   x_dims <- st_get_dimension_values(ecmwf_sl, which = xdim)
-#   y_dims <- st_get_dimension_values(ecmwf_sl, which = ydim)
-#   x_wrong <- seq(from = 0.5, to = 120.5, by = 1)
-#   y_wrong <- seq(from = 92.5, to = 0.5, by = -1)
-#   x_correct <- seq(
-#     from = simulation_area["xmin"],
-#     to = simulation_area["xmax"],
-#     by = 0.25
-#   )
-#   y_correct <- seq(
-#     from = simulation_area["ymax"],
-#     to = simulation_area["ymin"],
-#     by = -0.25
-#   )
-#
-#   if (all(x_wrong == x_dims) & all(y_wrong == y_dims)) {
-#     ecmwf_sl <- st_set_dimensions(ecmwf_sl, which = xdim, values = x_correct)
-#     ecmwf_sl <- st_set_dimensions(ecmwf_sl, which = ydim, values = y_correct)
-#   }
-#
-#   st_crs(ecmwf_sl) <- 4326
-#   ecmwf_sl <- st_crop(ecmwf_sl, bbox)
-#   gc()
-#
-#   annotations_sl <- tracks %>%
-#     split(week(tracks$datetime)) %>%
-#     map(\(x) {
-#       as.data.frame(st_extract(
-#         ecmwf_sl,
-#         at = x,
-#         time_column = "datetime",
-#         interpolate_time = FALSE
-#       ))
-#     })
-#
-#   annotations_sl <- bind_rows(annotations_sl) %>%
-#     st_as_sf()
-#   annotations_sl["time"] <- NULL
-#
-#   tracks_id_cols <- tracks %>%
-#     dplyr::select(tidx, bird) %>%
-#     st_drop_geometry()
-#
-#   annotations_sl <- bind_cols(tracks_id_cols, annotations_sl) %>%
-#     st_as_sf() %>%
-#     rename_with(
-#       .fn = ~ paste0("inst_", .x),
-#       .cols = -c("tidx", "bird", "geometry")
-#     ) %>%
-#     st_drop_geometry()
-#
-#   remove_cols <- c("inst_datetime", "inst_valid_time")
-#   existing_cols_remove <- remove_cols[remove_cols %in% colnames(annotations_sl)]
-#
-#   if (length(existing_cols_remove) > 0) {
-#     annotations_sl <- annotations_sl %>% select(-all_of(existing_cols_remove))
-#   }
-#
-#   rm(ecmwf_sl)
-#   saveRDS(annotations_sl, file.out)
-#   gc()
-# }
-#
-# read_nc_subset_old <- function(file_path, bbox, level = 850) {
-#   nc_info <- ncdf4::nc_open(file_path, write = FALSE)
-#
-#   lon_values <- ncvar_get(nc_info, "longitude")
-#   lat_values <- ncvar_get(nc_info, "latitude")
-#
-#   lon_indices <- which(lon_values >= bbox[1] & lon_values <= bbox[3])
-#   lat_indices <- which(lat_values >= bbox[2] & lat_values <= bbox[4])
-#
-#   # Get the min and max indices
-#   lon_start <- min(lon_indices)
-#   lon_count <- length(lon_indices)
-#   lat_start <- min(lat_indices)
-#   lat_count <- length(lat_indices)
-#
-#   # Standardize time dimension name
-#   timenames <- c("time", "valid_time")
-#   timename <- timenames[which(timenames %in% names(nc_info$dim))]
-#
-#   # Check if this is a pressure-level file
-#   levelnames <- c("level", "pressure_level")
-#   has_level <- levelnames %in% names(nc_info$dim)
-#   levelname <- NULL
-#   if (any(has_level)) {
-#     levelname <- levelnames[which(has_level)]
-#     has_level <- TRUE
-#   } else {
-#     has_level <- FALSE
-#   }
-#
-#   if (has_level && !is.null(level)) {
-#     pressure_levels <- ncvar_get(nc_info, levelname)
-#     level_index <- which(pressure_levels == level)
-#
-#     ncsub <- cbind(
-#       start = c(lon_start, lat_start, level_index, 1),
-#       count = c(lon_count, lat_count, 1, NA)
-#     )
-#   } else if (has_level && is.null(level)) {
-#     ncsub <- cbind(
-#       start = c(lon_start, lat_start, 1, 1),
-#       count = c(lon_count, lat_count, NA, NA)
-#     )
-#   } else {
-#     ncsub <- cbind(
-#       start = c(lon_start, lat_start, 1),
-#       count = c(lon_count, lat_count, NA)
-#     )
-#   }
-#
-#   nc_close(nc_info)
-#
-#   result <- read_ncdf(file_path, ncsub = ncsub, proxy = FALSE)
-#   result <- st_set_dimensions(result, which = timename, names = "time")
-#
-#   if (has_level) {
-#     result <- st_set_dimensions(result, which = levelname, names = "level")
-#   }
-#
-#   return(result)
-# }
-
+#' Convert simulation tracks to an sf object
+#'
+#' Takes a data.frame-like object of raw simulation tracks containing
+#' longitude (`x`) and latitude (`y`) coordinates and converts it into an `sf`
+#' object with a point geometry column. The original `x` and `y` columns are
+#' preserved.
+#'
+#' @param tracks A `data.frame` (or data.table) of simulation tracks with at
+#'   least the columns `x` (longitude) and `y` (latitude).
+#'
+#' @return An `sf` object with the same columns as `tracks` plus an `sf`
+#'   geometry column of type `POINT` in WGS84 coordinates (EPSG:4326).
+#'
+#' @export
 tracks_as_sf <- function(tracks) {
   tracks <- sf::st_as_sf(
     tracks,
@@ -427,41 +313,135 @@ tracks_as_sf <- function(tracks) {
   )
 }
 
-# get_lonlat_indices <- function(lon_values, lat_values, bbox) {
-#   lon_indices <- which(lon_values >= bbox[1] & lon_values <= bbox[3])
-#   lat_indices <- which(lat_values >= bbox[2] & lat_values <= bbox[4])
-#   list(
-#     lon_start = min(lon_indices),
-#     lon_count = length(lon_indices),
-#     lat_start = min(lat_indices),
-#     lat_count = length(lat_indices)
-#   )
-# }
-#
-# build_ncsub <- function(
-#   lon_start,
-#   lon_count,
-#   lat_start,
-#   lat_count,
-#   has_level,
-#   pressure_level,
-#   pressure_levels
-# ) {
-#   if (has_level && !is.null(pressure_level)) {
-#     level_index <- which(pressure_levels == pressure_level)
-#     cbind(
-#       start = c(lon_start, lat_start, level_index, 1),
-#       count = c(lon_count, lat_count, 1, NA)
-#     )
-#   } else if (has_level && is.null(pressure_level)) {
-#     cbind(
-#       start = c(lon_start, lat_start, 1, 1),
-#       count = c(lon_count, lat_count, NA, NA)
-#     )
-#   } else {
-#     cbind(
-#       start = c(lon_start, lat_start, 1),
-#       count = c(lon_count, lat_count, NA)
-#     )
-#   }
-# }
+#' Calculate geopotential height from ECMWF pressure-level data
+#'
+#' @keywords internal
+add_geopot_height <- function(s) {
+  s$gh <- s$z / units::set_units(9.80665, "m / s^2")
+  s
+}
+
+#' Fit vertical profiles through pressure-level ECMWF data
+#'
+#' @keywords internal
+fit_profiles <- function(d, suffix) {
+  # Require at least 3 pressure levels
+  if (nrow(d) < 3) {
+    vars <- setdiff(names(d), "gh")
+    outnames <- unlist(lapply(vars, function(v) {
+      paste0(v, c("_trend", "_poly1", "_poly2", "_poly3"), suffix)
+    }))
+    out <- rep(NA_real_, length(outnames))
+    names(out) <- outnames
+    return(as.list(out))
+  }
+
+  gh <- d$gh
+
+  reg <- function(y) {
+    trend <- stats::coef(stats::.lm.fit(cbind(1, gh), y))[2] # linear slope
+    poly <- stats::coef(stats::.lm.fit(cbind(1, gh, gh^2), y)) # intercept, slope1, slope2
+    c(trend, poly) # 4 values
+  }
+
+  vars <- setdiff(names(d), "gh")
+
+  fits <- lapply(vars, function(v) reg(d[[v]]))
+  out <- unlist(fits, use.names = FALSE)
+
+  outnames <- unlist(lapply(vars, function(v) {
+    paste0(v, c("_trend", "_poly1", "_poly2", "_poly3"), suffix)
+  }))
+
+  stats::setNames(as.list(out), outnames)
+}
+
+
+#' Process a single time step of ECMWF data
+#'
+#' @keywords internal
+process_time_profile_fit <- function(
+  cube,
+  vars = NULL,
+  gh_col = "gh",
+  ranges = c(3000, 1000)
+) {
+  # --- Standardize input to a plain data.table ---
+  if (inherits(cube, "stars")) {
+    dt <- as.data.table(cube)
+    dt <- units::drop_units(dt)
+  } else if (inherits(cube, "data.table")) {
+    dt <- copy(cube) # avoid by-ref modification
+  } else if (inherits(cube, "data.frame")) {
+    dt <- as.data.table(cube)
+  } else {
+    stop("cube must be a stars object, data.table, or data.frame")
+  }
+
+  # Keep only requested variables (gh must always be present)
+  vars <- setdiff(names(dt), gh_col)
+  dt <- dt[, c(vars, gh_col, "time", "longitude", "latitude"), with = FALSE]
+
+  # --- Process each altitude range ---
+  fits_list <- lapply(ranges, function(r) {
+    dt_range <- dt[get(gh_col) <= r]
+
+    dt_range[,
+      fit_profiles(
+        .SD,
+        suffix = glue::glue("_{r / 1000}km")
+      ),
+      by = c("time", "longitude", "latitude")
+    ]
+  })
+
+  # Merge results across ranges
+  out <- Reduce(
+    function(x, y) merge(x, y, by = c("time", "longitude", "latitude")),
+    fits_list
+  )
+
+  return(out)
+}
+
+#' Calculate vertical profile of pressure-level atmospheric conditions
+#'
+#' @keywords internal
+calc_ecmwf_vertical_profiles <- function(
+  ecmwf,
+  ranges = c(3000, 1000)
+) {
+  dt_all <- as.data.table(ecmwf)
+  dt_all[, "level" := NULL] # Should remove level since we use geopot height
+  dt_all <- units::drop_units(dt_all)
+
+  time_groups <- split(dt_all, by = "time", keep.by = TRUE)
+
+  progressr::with_progress({
+    p <- progressr::progressor(along = time_groups)
+
+    results <- future.apply::future_lapply(
+      time_groups,
+      function(dt_slice) {
+        out <- murmuR:::process_time_profile_fit(
+          dt_slice,
+          vars = NULL,
+          gh_col = "gh",
+          ranges = ranges
+        )
+        p()
+        out
+      },
+      future.seed = TRUE
+    )
+  })
+
+  results <- rbindlist(results)
+
+  # Convert to stars
+  dims <- c("longitude", "latitude", "time")
+  results <- stars::st_as_stars(results, dims = dims, curvilinear = dims[1:2])
+  sf::st_crs(results) <- 4326
+
+  return(results)
+}

@@ -4,7 +4,7 @@
 \alias{read_nc_subset}
 \title{Read a spatial subset from an ERA5 NetCDF file}
 \usage{
-read_nc_subset(era5_file, bbox, pressure_level = 850)
+read_nc_subset(era5_file, bbox, pressure_level = 850, tidx = c(1, NA))
 }
 \arguments{
 \item{era5_file}{Character string with the path to an ERA5 NetCDF file.}
@@ -14,6 +14,8 @@ read_nc_subset(era5_file, bbox, pressure_level = 850)
 
 \item{pressure_level}{Numeric pressure level (hPa) to extract. If \code{NULL},
 all levels are read (for pressure-level files). Defaults to \code{850}.}
+
+\item{tidx}{Vector of integer start and end time indexes.}
 }
 \value{
 A \code{stars} object containing the subset of the ERA5 file with
@@ -34,18 +36,5 @@ the file uses \code{"time"} or \code{"valid_time"}.
 \item If the file contains a vertical dimension (\code{level} or \code{pressure_level}),
 it is standardized to \code{"level"}.
 }
-}
-\examples{
-\dontrun{
-file <- "era5_pressure_levels_20210101.nc"
-bbox <- c(-10, 35, 10, 55) # Western Europe
-
-# Read 850 hPa level
-subset <- read_nc_subset(file, bbox, pressure_level = 850)
-
-# Read all levels
-subset_all <- read_nc_subset(file, bbox, pressure_level = NULL)
-}
-
 }
 \keyword{internal}

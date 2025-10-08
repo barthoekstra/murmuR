@@ -11,7 +11,9 @@ build_ncsub(
   lat_count,
   has_level,
   pressure_level,
-  pressure_levels
+  pressure_levels,
+  tidx_start = 1,
+  tidx_end = NA
 )
 }
 \arguments{
