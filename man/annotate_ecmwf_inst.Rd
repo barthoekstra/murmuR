@@ -2,7 +2,7 @@
 % Please edit documentation in R/annotate.R
 \name{annotate_ecmwf_inst}
 \alias{annotate_ecmwf_inst}
-\title{Annotate migration tracks with instantaneous ECMWF (ERA5) variables}
+\title{Annotate tracks with instantaneous ECMWF (ERA5) variables}
 \usage{
 annotate_ecmwf_inst(tracks, era5_files, pressure_level = 850)
 }
@@ -49,8 +49,4 @@ interpolating linearly in time.
 When \code{pressure_level} is \code{NULL}, the function instead computes vertical
 profiles per timestamp (via \code{calc_ecmwf_vertical_profiles()}) across all ERA5
 pressure levels.
-}
-\seealso{
-\code{\link[=read_nc_subset]{read_nc_subset()}}, \code{\link[=calc_ecmwf_vertical_profiles]{calc_ecmwf_vertical_profiles()}},
-\code{\link[=add_geopot_height]{add_geopot_height()}}, \code{\link[stars:st_extract]{stars::st_extract()}}
 }
