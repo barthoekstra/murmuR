@@ -44,7 +44,41 @@ annotate_ecmwf_inst <- function(tracks, era5_files, pressure_level = 850) {
 
   if (!is.null(pressure_level)) {
     ecmwf_stars <- lapply(era5_files, read_nc_subset, bbox, pressure_level)
-    ecmwf_stars <- do.call("c", ecmwf_stars)
+
+    # Group by matching dimension shapes
+    # This is a hacky but hopefully somewhat robust way of combining different
+    # generations of ERA5 NetCDF files, with varying time dimensions and units.
+    # In this case it is also used to concatenate two files where only one has a
+    # `z` variable
+    group_by_dims <- function(stars_list) {
+      # Use grid hash (spatial + level + time) as grouping key
+      keys <- vapply(
+        stars_list,
+        function(s) {
+          d <- stars::st_dimensions(s)
+          paste(
+            d$longitude$to, # Not needed to incorporate lat/lon
+            d$latitude$to,
+            d$level$values, # Nor levels, but doesn't hurt either
+            d$time$to - d$time$from,
+            d$time$offset,
+            sep = "_"
+          )
+        },
+        ""
+      )
+      split(stars_list, keys)
+    }
+
+    groups <- group_by_dims(ecmwf_stars)
+
+    merged_groups <- lapply(groups, function(g) do.call(c, g))
+    ecmwf_stars <- do.call(c, c(merged_groups, along = "time"))
+
+    # Make sure time dimension is always ascending
+    tvals <- stars::st_get_dimension_values(ecmwf_stars, "time")
+    ord <- order(tvals)
+    ecmwf_stars <- ecmwf_stars[,,,, ord]
 
     annotations <- stars::st_extract(
       ecmwf_stars,
@@ -55,13 +89,16 @@ annotate_ecmwf_inst <- function(tracks, era5_files, pressure_level = 850) {
   } else {
     # It is most practical to loop over ERA5 files and then process each file
     # in parallel chunks
-    annotations_list <- lapply(era5_files, function(f) {
+    ecmwf_stars <- lapply(era5_files, function(f) {
       # Only load era5_file fully if track datetimes are present
       nc_info <- ncdf4::nc_open(f, write = FALSE)
 
       timenames <- c("time", "valid_time")
       timename <- timenames[which(timenames %in% names(nc_info$dim))]
-      dts <- as.POSIXct(ncdf4::ncvar_get(nc_info, timename), tz = "UTC")
+      timevals <- nc_info$dim[[timename]]$vals
+      timeunits <- nc_info$dim[[timename]]$units
+      dts <- as.POSIXct(units::as_units(timevals, timeunits), tz = "UTC")
+      # dts <- as.POSIXct(ncdf4::ncvar_get(nc_info, timename), tz = "UTC")
       ncdf4::nc_close(nc_info)
 
       if (!any(tracks$datetime %in% dts)) {
@@ -78,21 +115,22 @@ annotate_ecmwf_inst <- function(tracks, era5_files, pressure_level = 850) {
         pressure_level = NULL,
         tidx = tidx_sel
       )
-      ecmwf <- add_geopot_height(ecmwf)
-      vp_ecmwf <- calc_ecmwf_vertical_profiles(ecmwf)
-      rm(ecmwf)
-
-      annotations <- stars::st_extract(
-        vp_ecmwf,
-        tracks,
-        time_column = "datetime",
-        interpolate_time = TRUE
-      )
-
-      annotations
+      ecmwf
     })
 
-    annotations <- do.call(dplyr::bind_rows, annotations_list)
+    ecmwf <- purrr::compact(ecmwf_stars)
+    ecmwf <- do.call("c", ecmwf)
+
+    ecmwf <- add_geopot_height(ecmwf)
+    vp_ecmwf <- calc_ecmwf_vertical_profiles(ecmwf)
+    rm(ecmwf)
+
+    annotations <- stars::st_extract(
+      vp_ecmwf,
+      tracks,
+      time_column = "datetime",
+      interpolate_time = TRUE
+    )
   }
 
   annotations$geometry <- NULL
@@ -383,13 +421,13 @@ process_time_profile_fit <- function(
   dt <- dt[, c(vars, gh_col, "time", "longitude", "latitude"), with = FALSE]
 
   # --- Process each altitude range ---
-  fits_list <- lapply(ranges, function(r) {
-    dt_range <- dt[get(gh_col) <= r]
+  fits_list <- lapply(ranges, function(rnge) {
+    dt_range <- dt[get(gh_col) <= rnge]
 
     dt_range[,
       fit_profiles(
         .SD,
-        suffix = glue::glue("_{r / 1000}km")
+        suffix = glue::glue("_{rnge / 1000}km")
       ),
       by = c("time", "longitude", "latitude")
     ]
