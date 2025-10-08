@@ -848,6 +848,15 @@ run_ibm <- function(
   )
 
   read_winds <- function(x) {
+    nc <- ncdf4::nc_open(x)
+    if (!all(c("u", "v") %in% names(nc$var))) {
+      warning(glue::glue(
+        "Skipping simulation with file {x}: u and v winds not present"
+      ))
+      return(NULL)
+    }
+    ncdf4::nc_close(nc)
+
     stars::read_mdim(
       x,
       variable = c("u", "v"),
@@ -856,7 +865,7 @@ run_ibm <- function(
     )
   }
 
-  winds <- lapply(era5_files, read_winds)
+  winds <- purrr::compact(lapply(era5_files, read_winds))
   wind <- do.call("c", c(winds, list(along = 4))) |> sf::st_set_crs(4326)
   rm(winds)
   gc()
