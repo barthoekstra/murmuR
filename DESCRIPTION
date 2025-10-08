@@ -23,6 +23,7 @@ Imports:
     ncdf4,
     ncmeta,
     progressr,
+    purrr,
     R6,
     sf,
     stars,
