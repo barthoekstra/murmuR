@@ -822,7 +822,8 @@ run_ibm <- function(
     nc <- ncdf4::nc_open(path)
     on.exit(ncdf4::nc_close(nc))
 
-    year <- as.numeric(format(as.POSIXct(nc$dim$valid_time$vals)[[1]], "%Y"))
+    time_name <- nc$dim[grep("time", names(nc$dim))][[1]]$name
+    year <- as.numeric(format(as.POSIXct(nc$dim[[time_name]]$vals)[[1]], "%Y"))
     pl_name <- nc$dim[grep("level", names(nc$dim))][[1]]$name
     plid <- which(ncdf4::ncvar_get(nc, varid = pl_name) == pressurelevel)
     return(list(year = year, plid = plid))

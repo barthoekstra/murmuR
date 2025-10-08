@@ -61,7 +61,7 @@ annotate_ecmwf_inst <- function(tracks, era5_files, pressure_level = 850) {
 
       timenames <- c("time", "valid_time")
       timename <- timenames[which(timenames %in% names(nc_info$dim))]
-      dts <- as.POSIXct(ncdf4::ncvar_get(nc_info, "valid_time"), tz = "UTC")
+      dts <- as.POSIXct(ncdf4::ncvar_get(nc_info, timename), tz = "UTC")
       ncdf4::nc_close(nc_info)
 
       if (!any(tracks$datetime %in% dts)) {
