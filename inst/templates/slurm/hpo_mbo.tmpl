@@ -1,0 +1,17 @@
+#!/bin/bash
+#SBATCH --job-name=<%= job.name %>
+#SBATCH --output=<%= log.file %>
+#SBATCH --error=<%= log.file %>
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=32
+#SBATCH --mem=56G
+#SBATCH --time=30:00:00
+#SBATCH --partition=rome
+
+module load 2024
+module load R/4.4.2-gfbf-2024a
+module load UDUNITS/2.2.28-GCCcore-13.3.0
+module load GDAL/3.10.0-foss-2024a
+module load PROJ/9.4.1-GCCcore-13.3.0
+
+Rscript -e 'batchtools::doJobCollection("<%= uri %>")'

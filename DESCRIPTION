@@ -11,24 +11,43 @@ RoxygenNote: 7.3.3
 URL: https://github.com/barthoekstra/murmuR
 BugReports: https://github.com/barthoekstra/murmuR/issues
 Depends: R (>= 4.1.0)
-Imports: 
+Imports:
     assertthat,
+    bioRad,
+    batchtools,
     data.table,
     dplyr,
+    DBI,
+    duckdb,
     future,
     future.apply,
     geosphere,
     ggplot2,
     glue,
+    lightgbm,
+    lubridate,
+    mlr3,
+    mlr3db,
+    mlr3extralearners,
+    mlr3fselect,
+    mlr3mbo,
+    mlr3pipelines,
+    mlr3tuning,
+    mlr3verse,
+    nanoparquet,
     ncdf4,
     ncmeta,
     progressr,
     purrr,
     R6,
+    rlang,
     sf,
     stars,
+    stringr,
     suncalc,
+    tictoc,
     units
-Suggests: 
+Suggests:
+    optparse,
     testthat (>= 3.0.0)
 Config/testthat/edition: 3

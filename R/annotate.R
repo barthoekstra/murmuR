@@ -351,6 +351,416 @@ tracks_as_sf <- function(tracks) {
   )
 }
 
+#' Annotate tracks with windowed ERA5 single-level aggregations
+#'
+#' Extracts pre-computed rolling-window ERA5 single-level variables (sum,
+#' slope, min, max, std) from RDS files created by
+#' [run_ecmwf_preprocessing()] and attaches them to track locations that have
+#' `state == 0` (stopovers) for the given month.
+#'
+#' @param tracks A `data.table` or `sf` object with at least columns `x`, `y`,
+#'   `datetime`, `state`, `tidx`, and `bird`.
+#' @param year Integer year.
+#' @param month Integer calendar month.
+#' @param windows Integer vector of window sizes in hours.
+#'   Defaults to [ecmwf_windows].
+#' @param functions Character vector of aggregation function names.
+#'   Defaults to [ecmwf_functions].
+#'
+#' @return An `sf` object identical to the stopover-subset of `tracks` with
+#'   additional columns named `stp_<varname>_<window>hrs_<func>`.
+#'
+#' @export
+annotate_ecmwf_windowed <- function(
+  tracks,
+  year,
+  month,
+  windows   = ecmwf_windows,
+  functions = ecmwf_functions
+) {
+  assertthat::assert_that(is.numeric(year), is.numeric(month))
+
+  tracks_sf <- tracks_as_sf(tracks)
+  tracks_sf <- tracks_sf[
+    tracks_sf$datetime >= as.POSIXct(
+      glue::glue("{year}-{sprintf('%02d', month)}-01 00:00:00"), tz = "UTC"
+    ) &
+    tracks_sf$datetime < as.POSIXct(
+      glue::glue("{year}-{sprintf('%02d', month + 1)}-01 00:00:00"), tz = "UTC"
+    ) &
+    tracks_sf$state == 0,
+  ]
+
+  bbox <- bbox_from_tracks(tracks_sf, buffer_deg = 0.25)
+
+  annotations_all <- vector("list", length(windows))
+
+  for (wi in seq_along(windows)) {
+    window <- windows[[wi]]
+    anns_window <- vector("list", length(functions))
+
+    for (fi in seq_along(functions)) {
+      func <- functions[[fi]]
+      rds_file <- murmuR_path(glue::glue(
+        "processed/ecmwf-era5-singlelevels/ecmwf-era5-singlelevels-{func}",
+        "/{year}/{year}{sprintf('%02d', month)}_{window}hrs.RDS"
+      ))
+      sl_windowed <- readRDS(rds_file)
+
+      # Dimension correction for old-format files where x/y are wrong indices
+      x_wrong <- seq(0.5, 120.5, by = 1)
+      y_wrong <- seq(92.5, 0.5, by = -1)
+      x_correct <- seq(simulation_area["xmin"], simulation_area["xmax"], by = 0.25)
+      y_correct  <- seq(simulation_area["ymax"], simulation_area["ymin"], by = -0.25)
+
+      xdim <- if ("x" %in% names(stars::st_dimensions(sl_windowed))) "x" else "longitude"
+      ydim <- if ("y" %in% names(stars::st_dimensions(sl_windowed))) "y" else "latitude"
+
+      xd <- stars::st_get_dimension_values(sl_windowed, xdim)
+      yd <- stars::st_get_dimension_values(sl_windowed, ydim)
+
+      if (isTRUE(all.equal(x_wrong, xd)) && isTRUE(all.equal(y_wrong, yd))) {
+        sl_windowed <- stars::st_set_dimensions(sl_windowed, xdim, values = x_correct)
+        sl_windowed <- stars::st_set_dimensions(sl_windowed, ydim, values = y_correct)
+      }
+
+      sf::st_crs(sl_windowed) <- 4326
+      sl_windowed <- sf::st_crop(sl_windowed, bbox)
+
+      ann <- split(tracks_sf, lubridate::week(tracks_sf$datetime))
+      ann <- lapply(ann, function(x) {
+        as.data.frame(stars::st_extract(sl_windowed, at = x,
+                                        time_column = "datetime",
+                                        interpolate_time = FALSE))
+      })
+      ann <- dplyr::bind_rows(ann)
+      ann <- sf::st_as_sf(ann)
+      ann <- dplyr::rename_with(ann,
+        .fn = ~ paste0(.x, "_", window, "hrs_", func),
+        .cols = !dplyr::any_of(c("time", "datetime", "geometry"))
+      )
+
+      anns_window[[fi]] <- ann
+      rm(sl_windowed)
+      gc()
+    }
+
+    extra_cols <- c("time", "datetime", "geometry")
+    annotations_all[[wi]] <- do.call(
+      cbind,
+      c(
+        list(anns_window[[1]]),
+        lapply(anns_window[-1], function(x) sf::st_drop_geometry(
+          dplyr::select(x, !dplyr::any_of(extra_cols))
+        ))
+      )
+    )
+  }
+
+  extra_cols <- c("time", "datetime", "geometry")
+  result <- do.call(
+    cbind,
+    c(
+      list(annotations_all[[1]]),
+      lapply(annotations_all[-1], function(x) sf::st_drop_geometry(
+        dplyr::select(x, !dplyr::any_of(extra_cols))
+      ))
+    )
+  )
+  result <- sf::st_as_sf(result)
+
+  id_cols <- dplyr::select(sf::st_drop_geometry(tracks_sf), tidx, bird)
+  result <- dplyr::bind_cols(id_cols, result)
+  result <- sf::st_as_sf(result)
+  result <- dplyr::rename_with(result,
+    .fn = ~ paste0("stp_", .x),
+    .cols = !dplyr::any_of(c("tidx", "bird", "geometry"))
+  )
+
+  result
+}
+
+#' Annotate tracks with land-sea mask
+#'
+#' Extracts the ERA5 land-sea mask (`lsm`) for each track location in the
+#' given month and attaches it as column `inst_lsm`.
+#'
+#' @param tracks A `data.table` or `sf` object with at least columns `x`, `y`,
+#'   `datetime`, `tidx`, and `bird`.
+#' @param year Integer year.
+#' @param month Integer calendar month.
+#' @param lsm_file Path to the land-sea mask NetCDF file. Defaults to
+#'   `murmuR_path("ecmwf-era5-singlelevels/ecmwf-land_sea-mask.nc")`.
+#'
+#' @return An `sf` object (subset to the given month) with additional column
+#'   `inst_lsm`.
+#'
+#' @export
+annotate_lsm <- function(
+  tracks,
+  year,
+  month,
+  lsm_file = murmuR_path("ecmwf-era5-singlelevels/ecmwf-land_sea-mask.nc")
+) {
+  assertthat::assert_that(is.numeric(year), is.numeric(month))
+
+  tracks_sf <- tracks_as_sf(tracks)
+  tracks_sf <- tracks_sf[
+    tracks_sf$datetime >= as.POSIXct(
+      glue::glue("{year}-{sprintf('%02d', month)}-01 00:00:00"), tz = "UTC"
+    ) &
+    tracks_sf$datetime < as.POSIXct(
+      glue::glue("{year}-{sprintf('%02d', month + 1)}-01 00:00:00"), tz = "UTC"
+    ),
+  ]
+
+  ecmwf_lsm <- stars::read_ncdf(lsm_file, var = "lsm")
+  sf::st_crs(ecmwf_lsm) <- 4326
+  gc()
+
+  ann <- split(tracks_sf, lubridate::week(tracks_sf$datetime))
+  ann <- lapply(ann, function(x) {
+    as.data.frame(stars::st_extract(ecmwf_lsm, at = x))
+  })
+  ann <- dplyr::bind_rows(ann)
+  ann <- sf::st_as_sf(ann)
+
+  id_cols <- dplyr::select(sf::st_drop_geometry(tracks_sf), tidx, bird)
+  result <- dplyr::bind_cols(id_cols, ann)
+  result <- sf::st_as_sf(result)
+  result <- dplyr::rename_with(result,
+    .fn = ~ paste0("inst_", .x),
+    .cols = !dplyr::any_of(c("tidx", "bird", "geometry"))
+  )
+
+  drop_cols <- c("inst_datetime", "inst_valid_time", "inst_time")
+  existing_drop <- drop_cols[drop_cols %in% names(result)]
+  if (length(existing_drop) > 0) result <- dplyr::select(result, !dplyr::all_of(existing_drop))
+
+  sf::st_drop_geometry(result)
+}
+
+#' Annotate radar-level time series with phenological variables
+#'
+#' Creates a per-hour data frame for the given `radar`, `year`, and `month`
+#' with:
+#' - `tidx`: sequential time-step index aligned with season start
+#' - `datetime`: POSIXct timestamp (UTC)
+#' - `yday`: day-of-year
+#' - `solar_elev`: solar elevation angle (radians)
+#' - `solar_azim`: solar azimuth angle (radians)
+#' - `solar_elevation_change`: rate of change of solar elevation (radians/min)
+#'
+#' @param radar Character string radar code, e.g. `"nlhrw"`. Must be a key in
+#'   [radars_named].
+#' @param year Integer year.
+#' @param month Integer calendar month.
+#'
+#' @return A `data.table` with the phenological variables described above.
+#'
+#' @export
+annotate_phenology <- function(radar, year, month) {
+  assertthat::assert_that(
+    is.character(radar), radar %in% names(radars_named),
+    is.numeric(year), is.numeric(month)
+  )
+
+  season <- names(Filter(function(m) month %in% m, months_seasons))
+  if (length(season) == 0L) stop(glue::glue("Month {month} is not part of any configured season"))
+
+  startmonth <- min(months_seasons[[season]])
+  endmonth   <- max(months_seasons[[season]])
+
+  datetimes <- seq.POSIXt(
+    from = as.POSIXct(glue::glue("{year}-{startmonth}-01 00:00:00"), tz = "UTC"),
+    to   = as.POSIXct(glue::glue("{year}-{endmonth + 1}-01 00:00:00"), tz = "UTC") -
+             lubridate::hours(1),
+    by   = "1 hour"
+  )
+
+  lon <- radars_named[[radar]][["lon"]]
+  lat <- radars_named[[radar]][["lat"]]
+
+  phenol <- data.table::data.table(
+    tidx     = seq_along(datetimes),
+    datetime = datetimes
+  )
+  phenol[, yday  := lubridate::yday(datetime)]
+  phenol[, month := lubridate::month(datetime)]
+  phenol <- phenol[month == !!month][, month := NULL]
+
+  sunpos <- suncalc::getSunlightPosition(phenol$datetime, lon = lon, lat = lat)
+  sunpos_plus  <- suncalc::getSunlightPosition(phenol$datetime + 30, lon = lon, lat = lat)
+  sunpos_minus <- suncalc::getSunlightPosition(phenol$datetime - 30, lon = lon, lat = lat)
+
+  phenol[, solar_elev              := sunpos$altitude]
+  phenol[, solar_azim              := sunpos$azimuth]
+  phenol[, solar_elevation_change  := sunpos_plus$altitude - sunpos_minus$altitude]
+
+  phenol
+}
+
+#' Annotate radar catchment area with ERA5 vertical profiles
+#'
+#' Extracts ERA5 pressure-level and single-level data over the radar catchment
+#' circle and interpolates wind, temperature, humidity and cloud-cover profiles
+#' to 50 m altitude bins (0–4950 m). Computes linear trend and 2nd-order
+#' polynomial fits per variable, wind assistance metrics, and merges with
+#' single-level surface variables.
+#'
+#' @param radar Character string radar code, e.g. `"nlhrw"`.
+#' @param year Integer year.
+#' @param month Integer calendar month.
+#'
+#' @return A `data.table` with columns `datetime`, `height` (altitude bins),
+#'   and numerous `rdr_*` columns for each derived variable.
+#'
+#' @export
+annotate_radar_vpts <- function(radar, year, month) {
+  assertthat::assert_that(
+    is.character(radar), radar %in% names(radars_named),
+    is.numeric(year), is.numeric(month)
+  )
+
+  radar_sf <- sf::st_point(x = c(radars_named[[radar]][["lon"]],
+                                  radars_named[[radar]][["lat"]])) |>
+    sf::st_sfc(crs = 4326) |>
+    sf::st_transform(3857) |>
+    sf::st_buffer(dist = radar_dist) |>
+    sf::st_transform(4326)
+
+  mo <- sprintf("%02d", month)
+  pl_file     <- murmuR_path(glue::glue("ecmwf-era5-pressurelevels/{year}/{year}{mo}.nc"))
+  pl_hum_file <- murmuR_path(glue::glue("ecmwf-era5-pressurelevels/{year}/{year}{mo}_hum.nc"))
+  sl_file     <- murmuR_path(glue::glue("ecmwf-era5-singlelevels/{year}/{year}{mo}.nc"))
+
+  bbox <- sf::st_bbox(radar_sf)
+
+  ecmwf_pl     <- read_nc_subset(pl_file,     bbox, pressure_level = NULL)
+  ecmwf_pl_hum <- read_nc_subset(pl_hum_file, bbox, pressure_level = NULL)
+  ecmwf_sl     <- stars::read_ncdf(sl_file)
+
+  # Drop uppermost pressure levels
+  levels_all  <- stars::st_get_dimension_values(ecmwf_pl, "level")
+  levels_keep <- setdiff(levels_all, c(400, 450))
+  ecmwf_pl    <- ecmwf_pl |> stars::slice("level", match(levels_keep, levels_all))
+
+  vals_pl     <- stars::st_extract(ecmwf_pl,     at = radar_sf, FUN = mean, na.rm = TRUE)
+  vals_pl_hum <- stars::st_extract(ecmwf_pl_hum, at = radar_sf, FUN = mean, na.rm = TRUE)
+  vals_sl     <- stars::st_extract(ecmwf_sl,     at = radar_sf, FUN = mean, na.rm = TRUE)
+
+  time_dim  <- if ("time" %in% names(stars::st_dimensions(vals_pl))) "time" else "valid_time"
+  datetimes <- stars::st_get_dimension_values(vals_pl, time_dim)
+
+  altitude_bins <- seq(0, 4950, by = 50)
+
+  progressr::with_progress({
+    p <- progressr::progressor(along = datetimes)
+
+    profiles <- future.apply::future_lapply(
+      seq_along(datetimes),
+      function(i) {
+        gh_vals <- as.vector(vals_pl[, , , i]$z / 9.80665)
+
+        heights_wind <- c(0, 100, gh_vals)
+        heights_temp <- c(0, gh_vals)
+
+        u_vals  <- c(as.numeric(vals_sl[c("u10", "u100"), , i]),
+                     as.vector(vals_pl["u", , , i]$u))
+        v_vals  <- c(as.numeric(vals_sl[c("v10", "v100"), , i]),
+                     as.vector(vals_pl["v", , , i]$v))
+        t_vals  <- c(as.numeric(vals_sl["t2m", , i]),
+                     as.vector(vals_pl["t", , , i]$t))
+        cc_vals <- as.vector(vals_pl["cc", , , i]$cc)
+        q_vals  <- as.vector(vals_pl_hum["q", , , i]$q)
+        r_vals  <- as.vector(vals_pl_hum["r", , , i]$r)
+
+        u  <- stats::approx(heights_wind, u_vals,  altitude_bins, rule = 2)$y
+        v  <- stats::approx(heights_wind, v_vals,  altitude_bins, rule = 2)$y
+        t  <- stats::approx(heights_temp, t_vals,  altitude_bins, rule = 2)$y
+        cc <- stats::approx(gh_vals, cc_vals, altitude_bins, rule = 2)$y
+        q  <- stats::approx(gh_vals, q_vals,  altitude_bins, rule = 2)$y
+        r  <- stats::approx(gh_vals, r_vals,  altitude_bins, rule = 2)$y
+
+        fit_lm  <- function(y) stats::lm(y ~ altitude_bins)$coefficients
+        fit_poly <- function(y) stats::lm(y ~ stats::poly(altitude_bins, 2))$coefficients
+
+        make_rows <- function(name, vals) {
+          tr <- fit_lm(vals)[2]
+          po <- fit_poly(vals)
+          list(
+            trend = tr,
+            poly1 = po[1], poly2 = po[2], poly3 = po[3]
+          ) |> stats::setNames(paste0("rdr_", name, c("_trend", "_poly1", "_poly2", "_poly3")))
+        }
+
+        row <- data.frame(
+          datetime = rep(datetimes[[i]], length(altitude_bins)),
+          height   = altitude_bins,
+          rdr_u = u, rdr_v = v, rdr_t = t, rdr_cc = cc, rdr_q = q, rdr_r = r,
+          stringsAsFactors = FALSE
+        )
+        for (var in c("u", "v", "t", "cc", "q", "r")) {
+          fits <- make_rows(var, get(var))
+          for (nm in names(fits)) row[[nm]] <- fits[[nm]]
+        }
+
+        row$rdr_cbh  <- as.numeric(vals_sl["cbh",  , i])
+        row$rdr_blh  <- as.numeric(vals_sl["blh",  , i])
+        row$rdr_msl  <- as.numeric(vals_sl["msl",  , i])
+        row$rdr_crr  <- as.numeric(vals_sl["crr",  , i])
+        row$rdr_lsrr <- as.numeric(vals_sl["lsrr", , i])
+        row$rdr_lcc  <- as.numeric(vals_sl["lcc",  , i])
+        row$rdr_mcc  <- as.numeric(vals_sl["mcc",  , i])
+        row$rdr_hcc  <- as.numeric(vals_sl["hcc",  , i])
+
+        p()
+        row
+      },
+      future.seed = TRUE
+    )
+  })
+
+  profiles <- data.table::rbindlist(profiles)
+  profiles <- annotate_wind_assistance(profiles, month)
+  profiles
+}
+
+#' Add wind assistance metrics to radar profile data
+#'
+#' Computes wind speed, direction, and assistance relative to the preferred
+#' migration direction for the given month, plus the altitude of maximum wind
+#' assistance and the vertical distance to that optimum for each time step.
+#'
+#' @param profiles A `data.table` with columns `datetime`, `height`, `rdr_u`,
+#'   and `rdr_v`.
+#' @param month Integer calendar month.
+#'
+#' @return The `profiles` `data.table` with additional `rdr_wind_*` and
+#'   `rdr_opt_alt` / `rdr_wa_distance_to_opt` columns.
+#'
+#' @keywords internal
+annotate_wind_assistance <- function(profiles, month) {
+  season <- names(Filter(function(m) month %in% m, months_seasons))
+
+  preferred_dir <- if (season == "spring") 55 else 235
+
+  profiles[, rdr_wind_speed  := sqrt(rdr_u^2 + rdr_v^2)]
+  profiles[, rdr_wind_dir    := (atan2(rdr_u, rdr_v) * 180 / pi) %% 360]
+  profiles[, rdr_wind_to     := (rdr_wind_dir + 180) %% 360]
+  profiles[, rdr_theta       := (rdr_wind_to - preferred_dir) * pi / 180]
+  profiles[, rdr_wind_assist := rdr_wind_speed * cos(rdr_theta)]
+
+  opt_alt_dt <- profiles[, .SD[which.max(rdr_wind_assist)], by = datetime]
+  opt_alt_dt <- opt_alt_dt[, .(datetime, rdr_opt_alt = height)]
+
+  profiles <- merge(profiles, opt_alt_dt, by = "datetime", all.x = TRUE)
+  profiles[, rdr_wa_distance_to_opt := rdr_opt_alt - height]
+  profiles[, c("rdr_theta", "rdr_wind_dir") := NULL]
+
+  profiles
+}
+
 #' Calculate geopotential height from ECMWF pressure-level data
 #'
 #' @keywords internal

@@ -72,3 +72,85 @@ test_that("buffer_deg = 0 returns the exact bbox", {
 
   expect_equal(bbox_no_buffer, bbox_exact)
 })
+
+# ---------------------------------------------------------------------------
+# tracks_as_sf()
+# ---------------------------------------------------------------------------
+
+test_that("tracks_as_sf converts data.table with x/y to sf", {
+  dt <- data.table::data.table(x = c(5.1, 5.2), y = c(51.8, 51.9), val = 1:2)
+  result <- tracks_as_sf(dt)
+
+  expect_s3_class(result, "sf")
+  expect_true("x" %in% names(result))  # x preserved
+  expect_true("y" %in% names(result))  # y preserved
+  expect_equal(sf::st_crs(result)$epsg, 4326L)
+  expect_equal(nrow(result), 2L)
+})
+
+test_that("tracks_as_sf preserves all non-geometry columns", {
+  dt <- data.table::data.table(x = 5.0, y = 52.0, a = "foo", b = 42L)
+  result <- tracks_as_sf(dt)
+  expect_true(all(c("a", "b") %in% names(result)))
+})
+
+# ---------------------------------------------------------------------------
+# annotate_ecmwf_windowed() — integration test (skipped without data)
+# ---------------------------------------------------------------------------
+
+test_that("annotate_ecmwf_windowed returns sf with stp_ prefix columns", {
+  skip_if_no_data()
+  skip_if_not(
+    dir.exists(murmuR_path("processed/ecmwf-era5-singlelevels")),
+    "Windowed ECMWF data not available"
+  )
+
+  # Use a tiny synthetic track within the processed data period
+  dt <- data.table::data.table(
+    bird     = 1L,
+    tidx     = 1:5,
+    x        = rep(5.14, 5L),
+    y        = rep(51.84, 5L),
+    state    = 0L,
+    datetime = seq(
+      as.POSIXct("2017-10-15 00:00:00", tz = "UTC"),
+      by = 3600,
+      length.out = 5L
+    )
+  )
+
+  result <- annotate_ecmwf_windowed(dt, year = 2017, month = 10L,
+                                    windows = 24L, functions = "sum")
+  expect_s3_class(result, "sf")
+  stp_cols <- grep("^stp_", names(result), value = TRUE)
+  expect_true(length(stp_cols) > 0L)
+})
+
+# ---------------------------------------------------------------------------
+# annotate_lsm() — integration test (skipped without data)
+# ---------------------------------------------------------------------------
+
+test_that("annotate_lsm returns sf with lsm column", {
+  skip_if_no_data()
+  skip_if_not(
+    file.exists(murmuR_path("ecmwf-land_sea-mask.nc")),
+    "Land-sea mask file not available"
+  )
+
+  dt <- data.table::data.table(
+    bird     = 1L,
+    tidx     = 1:3,
+    x        = c(5.0, 5.1, 5.2),
+    y        = c(51.8, 51.85, 51.9),
+    state    = 0L,
+    datetime = seq(
+      as.POSIXct("2017-10-15 00:00:00", tz = "UTC"),
+      by = 3600,
+      length.out = 3L
+    )
+  )
+
+  result <- annotate_lsm(dt, year = 2017, month = 10L)
+  expect_s3_class(result, "sf")
+  expect_true("lsm" %in% names(result))
+})

@@ -1,0 +1,172 @@
+# Tests for measures.R: add_night_ranks(), calculate_*(), and mlr3 registration
+
+# ---------------------------------------------------------------------------
+# add_night_ranks()
+# ---------------------------------------------------------------------------
+
+test_that("add_night_ranks returns data.table with four rank columns", {
+  dt <- make_measures_dt(n_nights = 5, n_hours = 4, n_heights = 10)
+  result <- add_night_ranks(dt)
+
+  expect_s3_class(result, "data.table")
+  expect_true("vid_sum_pred_rank"     %in% names(result))
+  expect_true("vid_sum_truth_rank"    %in% names(result))
+  expect_true("vid_sum_pred_rank_low" %in% names(result))
+  expect_true("vid_sum_truth_rank_low" %in% names(result))
+})
+
+test_that("add_night_ranks produces ranks in range [1, n_nights]", {
+  n <- 8L
+  dt <- make_measures_dt(n_nights = n, n_hours = 4, n_heights = 5)
+  result <- add_night_ranks(dt)
+
+  unique_nights <- data.table::uniqueN(result$night_num)
+  expect_true(all(result$vid_sum_pred_rank  >= 1L & result$vid_sum_pred_rank  <= unique_nights))
+  expect_true(all(result$vid_sum_truth_rank >= 1L & result$vid_sum_truth_rank <= unique_nights))
+})
+
+test_that("add_night_ranks preserves original row count", {
+  dt <- make_measures_dt(n_nights = 10, n_hours = 6, n_heights = 8)
+  result <- add_night_ranks(dt)
+  expect_equal(nrow(result), nrow(dt))
+})
+
+# ---------------------------------------------------------------------------
+# calculate_top_nights_identified()
+# ---------------------------------------------------------------------------
+
+test_that("calculate_top_nights_identified returns a non-negative integer", {
+  dt <- make_measures_dt()
+  ranked <- add_night_ranks(dt)
+  result <- calculate_top_nights_identified(ranked, top = 5L)
+
+  expect_type(result, "integer")
+  expect_true(result >= 0L)
+  expect_true(result <= 5L)
+})
+
+test_that("calculate_top_nights_identified = top when prediction equals truth", {
+  dt <- make_measures_dt(n_nights = 15)
+  # Make response == dens so predictions are perfect
+  dt[, response := dens]
+  ranked <- add_night_ranks(dt)
+  result <- calculate_top_nights_identified(ranked, top = 5L)
+  expect_equal(result, 5L)
+})
+
+test_that("calculate_top_nights_identified with height_cutoff uses low-alt ranks", {
+  dt <- make_measures_dt()
+  ranked <- add_night_ranks(dt)
+  result_all <- calculate_top_nights_identified(ranked, top = 5L, height_cutoff = FALSE)
+  result_low <- calculate_top_nights_identified(ranked, top = 5L, height_cutoff = TRUE)
+
+  # Both should be integers in [0, 5]
+  expect_true(result_all >= 0L && result_all <= 5L)
+  expect_true(result_low >= 0L && result_low <= 5L)
+})
+
+# ---------------------------------------------------------------------------
+# calculate_nights_for_prop()
+# ---------------------------------------------------------------------------
+
+test_that("calculate_nights_for_prop returns a numeric scalar", {
+  dt <- make_measures_dt()
+  ranked <- add_night_ranks(dt)
+  result <- calculate_nights_for_prop(ranked, prop = 0.5)
+  expect_true(is.numeric(result))
+  expect_length(result, 1L)
+})
+
+test_that("calculate_nights_for_prop relative_to_truth returns positive ratio for perfect model", {
+  dt <- make_measures_dt(n_nights = 20, n_hours = 8, n_heights = 10, seed = 1L)
+  dt[, response := dens]
+  ranked <- add_night_ranks(dt)
+  result <- calculate_nights_for_prop(ranked, prop = 0.5, relative_to_truth = TRUE)
+  # Perfect model → pred rank == truth rank → ratio == 1
+  expect_equal(result, 1, tolerance = 1e-9)
+})
+
+# ---------------------------------------------------------------------------
+# calculate_proportion_migration()
+# ---------------------------------------------------------------------------
+
+test_that("calculate_proportion_migration returns numeric in [0, 1] for identity model", {
+  dt <- make_measures_dt()
+  dt[, response := dens]
+  ranked <- add_night_ranks(dt)
+  result <- calculate_proportion_migration(ranked, top = 5L)
+  expect_type(result, "double")
+  expect_true(result >= 0 && result <= 1)
+})
+
+test_that("calculate_proportion_migration relative_to_truth = 1 for perfect model", {
+  dt <- make_measures_dt(n_nights = 20, n_hours = 8, n_heights = 10, seed = 7L)
+  dt[, response := dens]
+  ranked <- add_night_ranks(dt)
+  result <- calculate_proportion_migration(ranked, top = 5L, relative_to_truth = TRUE)
+  expect_equal(result, 1, tolerance = 1e-9)
+})
+
+# ---------------------------------------------------------------------------
+# calculate_peak_hours_identified()
+# ---------------------------------------------------------------------------
+
+test_that("calculate_peak_hours_identified returns non-negative integer", {
+  dt <- make_measures_dt()
+  result <- calculate_peak_hours_identified(dt, top = 20L)
+  expect_type(result, "integer")
+  expect_true(result >= 0L)
+})
+
+test_that("calculate_peak_hours_identified = top for perfect model", {
+  dt <- make_measures_dt(n_nights = 10, n_hours = 10, n_heights = 5)
+  dt[, response := dens]
+  result <- calculate_peak_hours_identified(dt, top = 20L)
+  expect_equal(result, 20L)
+})
+
+test_that("calculate_peak_hours_identified with height_cutoff filters correctly", {
+  dt <- make_measures_dt()
+  result_all <- calculate_peak_hours_identified(dt, top = 10L, height_cutoff = FALSE)
+  result_low <- calculate_peak_hours_identified(dt, top = 10L, height_cutoff = TRUE)
+  expect_true(result_all >= 0L)
+  expect_true(result_low >= 0L)
+})
+
+# ---------------------------------------------------------------------------
+# mlr3 measure registration
+# ---------------------------------------------------------------------------
+
+test_that("all 12 custom measures are registered in mlr3_measures", {
+  expected_ids <- c(
+    "regr.peaknights", "regr.peaknightslowalt",
+    "regr.propmig",    "regr.propmiglowalt",
+    "regr.propmigrtt", "regr.propmiglowaltrtt",
+    "regr.peakhours",  "regr.peakhourslowalt",
+    "regr.nightsneeded",         "regr.nightsneededlowalt",
+    "regr.nightsneededrtt",      "regr.nightsneededlowaltrtt"
+  )
+
+  registered <- mlr3::mlr_measures$keys()
+  for (id in expected_ids) {
+    expect_true(id %in% registered,
+                label = paste0("measure '", id, "' is registered"))
+  }
+})
+
+test_that("all 12 custom measures can be instantiated via mlr3::msr()", {
+  measure_ids <- c(
+    "regr.peaknights", "regr.peaknightslowalt",
+    "regr.propmig",    "regr.propmiglowalt",
+    "regr.propmigrtt", "regr.propmiglowaltrtt",
+    "regr.peakhours",  "regr.peakhourslowalt",
+    "regr.nightsneeded",         "regr.nightsneededlowalt",
+    "regr.nightsneededrtt",      "regr.nightsneededlowaltrtt"
+  )
+
+  for (id in measure_ids) {
+    m <- mlr3::msr(id)
+    expect_true(inherits(m, "Measure"),
+                label = paste0("mlr3::msr('", id, "') returns a Measure"))
+  }
+})
