@@ -143,7 +143,7 @@ run_model_data_pipeline(
   years    = YEARS,
   seasons  = SEASONS,
   use_sims = c(TRUE, FALSE),
-  quickrun = TRUE          # only write _3km_noninterpolated variant
+  quickrun = TRUE          # only write variant up to 3km hourly data
 )
 
 # ===========================================================================
@@ -224,9 +224,10 @@ if (length(score_files) == 0L) {
 
   # ---- Optional comparison with reference ----
   if (!is.na(REFERENCE_PATH) && dir.exists(REFERENCE_PATH)) {
-    ref_score_files <- Sys.glob(file.path(
-      REFERENCE_PATH, "models/benchmarks/*_score.RDS"
-    ))
+    ref_score_files <- c(
+      Sys.glob(file.path(REFERENCE_PATH, "models/benchmarks/*_score.RDS")),
+      Sys.glob(file.path(REFERENCE_PATH, "models/init_benchmarks/*_score.RDS"))
+    )
     if (length(ref_score_files) > 0L) {
       scores_ref <- lapply(ref_score_files, readRDS) |>
         data.table::rbindlist(fill = TRUE) |>
