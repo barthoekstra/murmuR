@@ -214,7 +214,7 @@ aggregate_tracks <- function(files, file_out, overwrite = FALSE) {
   assertthat::assert_that(is.character(file_out), length(file_out) == 1L)
 
   if (file.exists(file_out) && !overwrite) {
-    message(glue::glue("Skipping — {file_out} already exists"))
+    message(glue::glue("Skipping -- {file_out} already exists"))
     return(invisible(NULL))
   }
 

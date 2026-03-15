@@ -103,23 +103,23 @@ do_hpo <- function(radar, season, sampling, test = FALSE, rep = 1L,
     "models/hpo/fs_selected_top_features_{radar}_{season}_{sampling}.RDS"
   ))
   task$select(readRDS(sel_file))
-  if (!"height" %in% task$feature_names) stop("Feature selection likely incorrect — 'height' missing")
+  if (!"height" %in% task$feature_names) stop("Feature selection likely incorrect -- 'height' missing")
 
   learner <- mlr3::lrn(
     "regr.lightgbm",
     objective           = "tweedie",
     verbose             = 1L,
     num_threads         = num_threads,
-    tweedie_variance_power = mlr3tuning::to_tune(1, 2),
-    num_iterations      = mlr3tuning::to_tune(1, 3000, logscale = TRUE),
-    min_data_in_bin     = mlr3tuning::to_tune(1, 10),
-    max_bin             = mlr3tuning::to_tune(2, 255),
-    bagging_fraction    = mlr3tuning::to_tune(0.5, 1),
-    bagging_freq        = mlr3tuning::to_tune(1, 10),
-    min_data_in_leaf    = mlr3tuning::to_tune(5, 50),
-    max_depth           = mlr3tuning::to_tune(1, 12),
-    num_leaves          = mlr3tuning::to_tune(2, 31),
-    learning_rate       = mlr3tuning::to_tune(1e-4, 1, logscale = TRUE)
+    tweedie_variance_power = paradox::to_tune(1, 2),
+    num_iterations      = paradox::to_tune(1, 3000, logscale = TRUE),
+    min_data_in_bin     = paradox::to_tune(1, 10),
+    max_bin             = paradox::to_tune(2, 255),
+    bagging_fraction    = paradox::to_tune(0.5, 1),
+    bagging_freq        = paradox::to_tune(1, 10),
+    min_data_in_leaf    = paradox::to_tune(5, 50),
+    max_depth           = paradox::to_tune(1, 12),
+    num_leaves          = paradox::to_tune(2, 31),
+    learning_rate       = paradox::to_tune(1e-4, 1, logscale = TRUE)
   )
   learner$encapsulate("evaluate", fallback = mlr3::lrn("regr.featureless"))
 
@@ -206,13 +206,13 @@ do_hpo_mbo <- function(radar, season, sampling, metric,
   learner <- mlr3::lrn(
     "regr.lightgbm",
     objective      = "tweedie", verbose = 1L, num_threads = num_threads,
-    tweedie_variance_power = mlr3tuning::to_tune(1, 2),
+    tweedie_variance_power = paradox::to_tune(1, 2),
     bagging_freq   = 1L,
-    bagging_fraction = mlr3tuning::to_tune(0.5, 0.9),
-    min_data_in_leaf = mlr3tuning::to_tune(5, 50),
-    num_leaves     = mlr3tuning::to_tune(5, 50),
-    num_iterations = mlr3tuning::to_tune(100, 2500, logscale = TRUE),
-    learning_rate  = mlr3tuning::to_tune(1e-3, 0.1, logscale = TRUE)
+    bagging_fraction = paradox::to_tune(0.5, 0.9),
+    min_data_in_leaf = paradox::to_tune(5, 50),
+    num_leaves     = paradox::to_tune(5, 50),
+    num_iterations = paradox::to_tune(100, 2500, logscale = TRUE),
+    learning_rate  = paradox::to_tune(1e-3, 0.1, logscale = TRUE)
   )
   learner$encapsulate("evaluate", fallback = mlr3::lrn("regr.featureless"))
 
@@ -332,7 +332,7 @@ do_fs <- function(learner, radar, season, sampling, test = FALSE,
 }
 
 # ---------------------------------------------------------------------------
-# Internal helper — measure IDs list
+# Internal helper -- measure IDs list
 # ---------------------------------------------------------------------------
 
 #' @keywords internal

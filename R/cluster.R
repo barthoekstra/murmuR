@@ -1,6 +1,6 @@
 #' Start IBM simulations on a Slurm cluster
 #'
-#' Submits one Slurm job per year × season combination where simulation output
+#' Submits one Slurm job per year x season combination where simulation output
 #' files are missing. The job script must already be in place on the cluster.
 #'
 #' @param years Integer vector of years.
@@ -44,7 +44,7 @@ start_ibm_simulations_cluster <- function(
         message(glue::glue("Submitting: {cmd}"))
         results[[glue::glue("{year}_{season}")]] <- system(cmd, intern = TRUE)
       } else {
-        message(glue::glue("Files already exist for {season} {year} — skipping"))
+        message(glue::glue("Files already exist for {season} {year} -- skipping"))
         results[[glue::glue("{year}_{season}")]] <- NULL
       }
     }
@@ -80,7 +80,7 @@ monitor_ibm_simulations_cluster <- function(
       intern = TRUE
     )
     jobs_left <- max(0L, length(raw) - 1L)  # subtract header line
-    message(glue::glue("{Sys.time()} — jobs remaining: {jobs_left}"))
+    message(glue::glue("{Sys.time()} -- jobs remaining: {jobs_left}"))
     if (jobs_left == 0L) break
     Sys.sleep(polling_rate)
   }

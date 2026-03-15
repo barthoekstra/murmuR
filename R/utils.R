@@ -65,7 +65,7 @@ rsq <- function(x, y) cor(x, y)^2
 #' @return A logical vector of length `nrow(mat)`. `TRUE` means the row is
 #'   dominated by at least one other row.
 #'
-#' @keywords internal
+#' @export
 is_dominated <- function(mat) {
   minimize_metrics <- c(
     "regr.rmse",

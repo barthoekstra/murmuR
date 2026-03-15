@@ -58,7 +58,7 @@ load_vpts <- function(
       }))
 
       if (length(vp_files) == 0L) {
-        message(glue::glue("No VP files found for {radar} {year} {season} — skipping"))
+        message(glue::glue("No VP files found for {radar} {year} {season} -- skipping"))
         p()
         next
       }

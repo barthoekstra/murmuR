@@ -153,7 +153,7 @@ generate_sl_request <- function(year, month, area = simulation_area) {
 #' Rolling-window sum
 #'
 #' Computes the trailing sum over a window of `windowsize` timesteps using
-#' `terra:::roll()`.
+#' `terra::roll()`.
 #'
 #' @param x Numeric vector (a single pixel's time series).
 #' @param windowsize Integer. Number of time steps in the rolling window.
@@ -162,7 +162,7 @@ generate_sl_request <- function(year, month, area = simulation_area) {
 #'
 #' @export
 sum_window <- function(x, windowsize = 24L) {
-  terra:::roll(x, n = windowsize, fun = function(x) sum(x, na.rm = TRUE), type = "to")
+  terra::roll(x, n = windowsize, fun = function(x) sum(x, na.rm = TRUE), type = "to")
 }
 
 #' Rolling-window linear slope
@@ -176,7 +176,7 @@ sum_window <- function(x, windowsize = 24L) {
 #'
 #' @export
 slope_window <- function(x, windowsize = 24L) {
-  terra:::roll(x, n = windowsize, fun = function(x) {
+  terra::roll(x, n = windowsize, fun = function(x) {
     if (any(is.na(x))) return(NA_real_)
     y   <- seq_along(x)
     dat <- cbind(1, y)
@@ -192,7 +192,7 @@ slope_window <- function(x, windowsize = 24L) {
 #'
 #' @export
 min_window <- function(x, windowsize = 24L) {
-  terra:::roll(x, n = windowsize, fun = function(x) min(x, na.rm = TRUE), type = "to")
+  terra::roll(x, n = windowsize, fun = function(x) min(x, na.rm = TRUE), type = "to")
 }
 
 #' Rolling-window maximum
@@ -203,7 +203,7 @@ min_window <- function(x, windowsize = 24L) {
 #'
 #' @export
 max_window <- function(x, windowsize = 24L) {
-  terra:::roll(x, n = windowsize, fun = function(x) max(x, na.rm = TRUE), type = "to")
+  terra::roll(x, n = windowsize, fun = function(x) max(x, na.rm = TRUE), type = "to")
 }
 
 #' Rolling-window standard deviation
@@ -214,5 +214,5 @@ max_window <- function(x, windowsize = 24L) {
 #'
 #' @export
 std_window <- function(x, windowsize = 24L) {
-  terra:::roll(x, n = windowsize, fun = function(x) stats::sd(x, na.rm = TRUE), type = "to")
+  terra::roll(x, n = windowsize, fun = function(x) stats::sd(x, na.rm = TRUE), type = "to")
 }

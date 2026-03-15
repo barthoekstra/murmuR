@@ -854,19 +854,51 @@ run_ibm <- function(
       warning(glue::glue(
         "Skipping simulation with file {x}: u and v winds not present"
       ))
+      ncdf4::nc_close(nc)
       return(NULL)
     }
+    # Read time metadata now; read_mdim may return numeric indices instead of
+    # POSIXct for the time/valid_time dimension when using offset/count.
+    timenames <- c("time", "valid_time")
+    timename  <- timenames[timenames %in% names(nc$dim)][[1L]]
+    timevals  <- nc$dim[[timename]]$vals
+    timeunits <- nc$dim[[timename]]$units
     ncdf4::nc_close(nc)
 
-    stars::read_mdim(
+    w <- stars::read_mdim(
       x,
       variable = c("u", "v"),
       offset = c(0, 0, year_plid$plid, 0),
       count = c(NA, NA, 1, NA)
     )
+
+    # If read_mdim returned numeric indices, replace with decoded POSIXct.
+    time_dim <- timenames[timenames %in% names(dim(w))]
+    if (length(time_dim) > 0L) {
+      tv <- stars::st_get_dimension_values(w, time_dim[[1L]])
+      if (!inherits(tv, "POSIXct")) {
+        posix_times <- as.POSIXct(
+          units::as_units(timevals, timeunits),
+          tz = "UTC"
+        )
+        w <- stars::st_set_dimensions(w, which = time_dim[[1L]], values = posix_times)
+      }
+    }
+
+    w
   }
 
   winds <- purrr::compact(lapply(era5_files, read_winds))
+
+  # Gather corrected POSIXct times from individual files before combining.
+  # stars::c(..., along = 4) strips POSIXct from the merged time dimension,
+  # so we must reapply the values after the merge.
+  wind_timenames <- c("time", "valid_time")
+  wind_times <- purrr::compact(lapply(winds, function(w) {
+    td <- wind_timenames[wind_timenames %in% names(dim(w))]
+    if (length(td)) stars::st_get_dimension_values(w, td[[1L]]) else NULL
+  }))
+
   wind <- do.call("c", c(winds, list(along = 4))) |> sf::st_set_crs(4326)
   rm(winds)
   gc()
@@ -874,6 +906,15 @@ run_ibm <- function(
   # Standardize time dimension name
   if ("valid_time" %in% names(dim(wind))) {
     wind <- stars::st_set_dimensions(wind, which = "valid_time", names = "time")
+  }
+
+  # Restore POSIXct time values that c() may have stripped
+  if (length(wind_times) > 0L) {
+    tc <- stars::st_get_dimension_values(wind, "time")
+    if (!inherits(tc, "POSIXct")) {
+      all_times <- do.call(c, wind_times)
+      wind <- stars::st_set_dimensions(wind, which = "time", values = all_times)
+    }
   }
 
   if (!is.null(timesteps)) {

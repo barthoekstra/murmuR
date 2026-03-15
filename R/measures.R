@@ -482,16 +482,3 @@ MeasureRegrMigrationNightsNeededLowAltRelToTruth <- R6::R6Class(
   )
 )
 
-# Register all custom measures with the mlr3 dictionary
-mlr3::mlr_measures$add("regr.peaknights",          MeasureRegrPeakNightsIdentified)
-mlr3::mlr_measures$add("regr.peaknightslowalt",     MeasureRegrPeakNightsIdentifiedLowAltitude)
-mlr3::mlr_measures$add("regr.propmig",              MeasureRegrMigrationProportion)
-mlr3::mlr_measures$add("regr.propmiglowalt",        MeasureRegrMigrationProportionLowAltitude)
-mlr3::mlr_measures$add("regr.propmigrtt",           MeasureRegrMigrationProportionRelToTruth)
-mlr3::mlr_measures$add("regr.propmiglowaltrtt",     MeasureRegrMigrationProportionLowAltitudeRelToTruth)
-mlr3::mlr_measures$add("regr.peakhours",            MeasureRegrPeakHoursIdentified)
-mlr3::mlr_measures$add("regr.peakhourslowalt",      MeasureRegrPeakHoursIdentifiedLowAltitude)
-mlr3::mlr_measures$add("regr.nightsneeded",         MeasureRegrMigrationNightsNeeded)
-mlr3::mlr_measures$add("regr.nightsneededlowalt",   MeasureRegrMigrationNightsNeededLowAlt)
-mlr3::mlr_measures$add("regr.nightsneededrtt",      MeasureRegrMigrationNightsNeededRelToTruth)
-mlr3::mlr_measures$add("regr.nightsneededlowaltrtt",MeasureRegrMigrationNightsNeededLowAltRelToTruth)

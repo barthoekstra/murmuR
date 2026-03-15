@@ -73,12 +73,41 @@ annotate_ecmwf_inst <- function(tracks, era5_files, pressure_level = 850) {
     groups <- group_by_dims(ecmwf_stars)
 
     merged_groups <- lapply(groups, function(g) do.call(c, g))
+
+    # Collect POSIXct time values before combining along "time", because
+    # do.call(c, ..., along="time") strips the POSIXct class from the dimension.
+    group_times <- lapply(merged_groups, function(m) {
+      td <- stars::st_get_dimension_values(m, "time")
+      if (inherits(td, "POSIXct")) td else NULL
+    })
+
     ecmwf_stars <- do.call(c, c(merged_groups, along = "time"))
 
-    # Make sure time dimension is always ascending
+    # Restore POSIXct time dimension if it was stripped by the combine
+    all_times_list <- purrr::compact(group_times)
+    if (length(all_times_list) > 0L) {
+      current_tv <- stars::st_get_dimension_values(ecmwf_stars, "time")
+      if (!inherits(current_tv, "POSIXct")) {
+        all_times <- do.call(c, all_times_list)
+        ecmwf_stars <- stars::st_set_dimensions(ecmwf_stars, "time", values = all_times)
+      }
+    }
+
+    # Make sure time dimension is always ascending (dynamic subscript to handle
+    # both 3-D single-level and 4-D pressure-level stars objects)
     tvals <- stars::st_get_dimension_values(ecmwf_stars, "time")
-    ord <- order(tvals)
-    ecmwf_stars <- ecmwf_stars[,,,, ord]
+    if (is.unsorted(tvals)) {
+      ord    <- order(tvals)
+      ndim   <- length(dim(ecmwf_stars))
+      # Build: [x, attr_missing, dim1_missing, ..., dim(n-1)_missing, time=ord]
+      sub_list <- c(
+        list(ecmwf_stars),
+        list(rlang::missing_arg()),
+        replicate(ndim - 1L, rlang::missing_arg(), simplify = FALSE),
+        list(ord)
+      )
+      ecmwf_stars <- do.call("[", sub_list)
+    }
 
     annotations <- stars::st_extract(
       ecmwf_stars,
@@ -504,6 +533,10 @@ annotate_lsm <- function(
 ) {
   assertthat::assert_that(is.numeric(year), is.numeric(month))
 
+  if (!file.exists(lsm_file)) {
+    stop(glue::glue("LSM file not found: {lsm_file}"))
+  }
+
   tracks_sf <- tracks_as_sf(tracks)
   tracks_sf <- tracks_sf[
     tracks_sf$datetime >= as.POSIXct(
@@ -587,7 +620,8 @@ annotate_phenology <- function(radar, year, month) {
   )
   phenol[, yday  := lubridate::yday(datetime)]
   phenol[, month := lubridate::month(datetime)]
-  phenol <- phenol[month == !!month][, month := NULL]
+  target_month <- month  # avoid column/parameter name clash in data.table i-expression
+  phenol <- phenol[month == target_month][, month := NULL]
 
   sunpos <- suncalc::getSunlightPosition(phenol$datetime, lon = lon, lat = lat)
   sunpos_plus  <- suncalc::getSunlightPosition(phenol$datetime + 30, lon = lon, lat = lat)
@@ -641,9 +675,7 @@ annotate_radar_vpts <- function(radar, year, month) {
   ecmwf_sl     <- stars::read_ncdf(sl_file)
 
   # Drop uppermost pressure levels
-  levels_all  <- stars::st_get_dimension_values(ecmwf_pl, "level")
-  levels_keep <- setdiff(levels_all, c(400, 450))
-  ecmwf_pl    <- ecmwf_pl |> stars::slice("level", match(levels_keep, levels_all))
+  ecmwf_pl <- dplyr::filter(ecmwf_pl, !level %in% c(400, 450))
 
   vals_pl     <- stars::st_extract(ecmwf_pl,     at = radar_sf, FUN = mean, na.rm = TRUE)
   vals_pl_hum <- stars::st_extract(ecmwf_pl_hum, at = radar_sf, FUN = mean, na.rm = TRUE)
@@ -651,6 +683,11 @@ annotate_radar_vpts <- function(radar, year, month) {
 
   time_dim  <- if ("time" %in% names(stars::st_dimensions(vals_pl))) "time" else "valid_time"
   datetimes <- stars::st_get_dimension_values(vals_pl, time_dim)
+
+  # Remove large spatial rasters before future_lapply — they would otherwise be
+  # captured by the closure and exceed future.globals.maxSize.
+  rm(ecmwf_pl, ecmwf_pl_hum, ecmwf_sl)
+  gc()
 
   altitude_bins <- seq(0, 4950, by = 50)
 
@@ -871,7 +908,7 @@ calc_ecmwf_vertical_profiles <- function(
     results <- future.apply::future_lapply(
       time_groups,
       function(dt_slice) {
-        out <- murmuR:::process_time_profile_fit(
+        out <- process_time_profile_fit(
           dt_slice,
           vars = NULL,
           gh_col = "gh",

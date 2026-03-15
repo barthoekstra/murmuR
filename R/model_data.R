@@ -276,7 +276,6 @@ process_tidx <- function(
 #'
 #' @keywords internal
 interpolate_to_5min <- function(dt) {
-  dt_orig  <- data.table::copy(dt)
   min_time <- min(dt$datetime)
   max_time <- max(dt$datetime)
   time_seq <- seq(from = min_time, to = max_time, by = "5 min")
@@ -442,47 +441,40 @@ calculate_night_metrics <- function(dt) {
 #'
 #' @export
 write_model_data <- function(final_data, file_out, quickrun = FALSE) {
-  write_fn <- function(data, path, type) {
-    message(glue::glue("Writing {type} to {path}"))
+  write_pq <- function(data, path) {
+    message(glue::glue("Writing {path}"))
     dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-    if (type == "RDS") {
-      saveRDS(data, path)
-    } else {
-      parquet_path <- stringr::str_replace(path, "\\.RDS$", ".parquet")
-      tmp          <- tempfile(fileext = ".parquet")
-      nanoparquet::write_parquet(data, tmp)
-      file.rename(tmp, parquet_path)
-    }
+    tmp <- tempfile(tmpdir = dirname(path), fileext = ".parquet")
+    nanoparquet::write_parquet(data, tmp)
+    file.rename(tmp, path)
   }
 
-  jobs <- list()
-
-  base_night <- dplyr::filter(final_data, !is.na(dens), solar_elev <= 0)
-  base_ni    <- dplyr::filter(base_night, !interpolated)
-  base_3km   <- dplyr::filter(base_night, height < 3050)
-  base_3ni   <- dplyr::filter(base_3km,   !interpolated)
+  # Filter and write each subset sequentially, freeing as we go to avoid
+  # holding multiple copies of the data in memory simultaneously.
+  base_night <- final_data[!is.na(dens) & solar_elev <= 0]
 
   if (!quickrun) {
-    jobs <- c(jobs,
-      list(list(data = base_night, path = file_out,                                         type = "RDS")),
-      list(list(data = base_night, path = file_out,                                         type = "parquet")),
-      list(list(data = base_ni,    path = stringr::str_replace(file_out, "\\.parquet$", "_noninterp.parquet"), type = "RDS")),
-      list(list(data = base_ni,    path = stringr::str_replace(file_out, "\\.parquet$", "_noninterp.parquet"), type = "parquet")),
-      list(list(data = base_3km,   path = stringr::str_replace(file_out, "\\.parquet$", "_3km.parquet"),       type = "RDS")),
-      list(list(data = base_3km,   path = stringr::str_replace(file_out, "\\.parquet$", "_3km.parquet"),       type = "parquet"))
-    )
+    write_pq(base_night, file_out)
+
+    write_pq(base_night[interpolated == FALSE],
+             stringr::str_replace(file_out, "\\.parquet$", "_noninterp.parquet"))
+
+    base_3km <- base_night[height < 3050]
+    rm(base_night)
+
+    write_pq(base_3km,
+             stringr::str_replace(file_out, "\\.parquet$", "_3km.parquet"))
+
+    write_pq(base_3km[interpolated == FALSE],
+             stringr::str_replace(file_out, "\\.parquet$",
+                                  "_3km_noninterpolated.parquet"))
+    rm(base_3km)
+  } else {
+    write_pq(base_night[height < 3050 & !interpolated],
+             stringr::str_replace(file_out, "\\.parquet$",
+                                  "_3km_noninterpolated.parquet"))
+    rm(base_night)
   }
 
-  path_3ni <- stringr::str_replace(file_out, "\\.parquet$", "_3km_noninterpolated.parquet")
-  jobs <- c(jobs,
-    list(list(data = base_3ni, path = path_3ni, type = "RDS")),
-    list(list(data = base_3ni, path = path_3ni, type = "parquet"))
-  )
-
-  results <- future.apply::future_lapply(jobs, function(j) {
-    write_fn(j$data, j$path, j$type)
-    glue::glue("Wrote {j$type}: {j$path}")
-  }, future.seed = TRUE)
-
-  invisible(results)
+  invisible(NULL)
 }
