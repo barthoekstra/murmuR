@@ -34,7 +34,7 @@ start_ibm_simulations_cluster <- function(
         cohort[["endogenous_heading"]]
       }))
 
-      local_files  <- list.files(murmuR_path(glue::glue("tracks/{year}/")))
+      local_files  <- list.files(auguR_path(glue::glue("tracks/{year}/")))
       files_present <- vapply(headings, function(h) {
         any(grepl(h, local_files)) && any(grepl(season, local_files))
       }, logical(1))
@@ -90,7 +90,7 @@ monitor_ibm_simulations_cluster <- function(
 #' Transfer IBM simulation tracks from cluster to local data directory
 #'
 #' Uses `rsync` over SSH to copy the `tracks/` subdirectory from the cluster
-#' into the local murmuR data directory.
+#' into the local auguR data directory.
 #'
 #' @param cluster_user Character string. SSH login.
 #' @param cluster_tracks_path Character string. Path to `tracks/` on the
@@ -104,7 +104,7 @@ transfer_ibm_tracks_from_cluster <- function(cluster_user, cluster_tracks_path) 
     is.character(cluster_user), length(cluster_user) == 1L,
     is.character(cluster_tracks_path), length(cluster_tracks_path) == 1L
   )
-  dest <- murmuR_path("tracks/")
+  dest <- auguR_path("tracks/")
   dir.create(dest, recursive = TRUE, showWarnings = FALSE)
   cmd  <- glue::glue("rsync -av {cluster_user}:{cluster_tracks_path}/. {dest}")
   invisible(system(cmd))
@@ -125,7 +125,7 @@ transfer_preprocessed_ecmwf_from_cluster <- function(cluster_user,
     is.character(cluster_user), length(cluster_user) == 1L,
     is.character(cluster_ecmwf_path), length(cluster_ecmwf_path) == 1L
   )
-  dest <- murmuR_path("processed/ecmwf-era5-singlelevels/")
+  dest <- auguR_path("processed/ecmwf-era5-singlelevels/")
   dir.create(dest, recursive = TRUE, showWarnings = FALSE)
   cmd  <- glue::glue("rsync -av {cluster_user}:{cluster_ecmwf_path}/. {dest}")
   invisible(system(cmd))

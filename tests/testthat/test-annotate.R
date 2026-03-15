@@ -101,7 +101,7 @@ test_that("tracks_as_sf preserves all non-geometry columns", {
 test_that("annotate_ecmwf_windowed returns sf with stp_ prefix columns", {
   skip_if_no_data()
   skip_if_not(
-    dir.exists(murmuR_path("processed/ecmwf-era5-singlelevels")),
+    dir.exists(auguR_path("processed/ecmwf-era5-singlelevels")),
     "Windowed ECMWF data not available"
   )
 
@@ -133,7 +133,7 @@ test_that("annotate_ecmwf_windowed returns sf with stp_ prefix columns", {
 test_that("annotate_lsm returns sf with lsm column", {
   skip_if_no_data()
   skip_if_not(
-    file.exists(murmuR_path("ecmwf-land_sea-mask.nc")),
+    file.exists(auguR_path("ecmwf-land_sea-mask.nc")),
     "Land-sea mask file not available"
   )
 

@@ -29,7 +29,7 @@ create_task <- function(radar, season, sampling = "dynamic", dataset = "hourly")
   )
 
   usesims   <- if (sampling %in% c("static_stopover", "static_stopover_enroute")) "_nosims" else ""
-  basepath   <- murmuR_path(glue::glue(
+  basepath   <- auguR_path(glue::glue(
     "processed/model_data/{radar}/{radar}_*_{season}{usesims}_3km"
   ))
   suffix     <- if (dataset == "hourly") "_noninterpolated.parquet" else ".parquet"

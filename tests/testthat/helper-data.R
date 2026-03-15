@@ -4,14 +4,14 @@
 #' Skip integration test when sample data is not present
 #'
 #' Call inside a `test_that()` block. Tests are skipped unless
-#' `options(murmuR.data_path = ...)` points at a directory containing
+#' `options(auguR.data_path = ...)` points at a directory containing
 #' `processed/model_data/nlhrw`.
 skip_if_no_data <- function() {
   testthat::skip_if(
-    !dir.exists(murmuR_path("processed/model_data/nlhrw")),
+    !dir.exists(auguR_path("processed/model_data/nlhrw")),
     paste0(
       "Sample data not available. ",
-      "Set options(murmuR.data_path = <path>) to enable integration tests."
+      "Set options(auguR.data_path = <path>) to enable integration tests."
     )
   )
 }

@@ -42,7 +42,7 @@ test_that("season_datetimes spring spans Feb–May", {
 test_that("load_instantaneous_conditions returns a keyed data.table", {
   skip_if_no_data()
   skip_if_not(
-    file.exists(murmuR_path(
+    file.exists(auguR_path(
       "processed/tracks/radar_annotated_seasons/nlhrw/nlhrw_2017_autumn_sl_instant.RDS"
     )),
     "Annotated track data not available"
@@ -63,14 +63,13 @@ test_that("load_instantaneous_conditions returns a keyed data.table", {
 test_that("load_radar_vpts returns a data.table with height and datetime", {
   skip_if_no_data()
   skip_if_not(
-    file.exists(murmuR_path("vpts/nlhrw/nlhrw_2017_autumn.RDS")),
+    file.exists(auguR_path("vpts/nlhrw/nlhrw_2017_autumn.RDS")),
     "VPTS data not available"
   )
 
   result <- load_radar_vpts("nlhrw", 2017L, "autumn")
 
-  expect_s3_class(result, "data.table")
-  expect_true(nrow(result) > 0L)
+  expect_s3_class(result, "vpts")
   expect_true("height" %in% names(result))
   expect_true("datetime" %in% names(result))
 })

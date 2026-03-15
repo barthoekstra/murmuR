@@ -430,7 +430,7 @@ annotate_ecmwf_windowed <- function(
 
     for (fi in seq_along(functions)) {
       func <- functions[[fi]]
-      rds_file <- murmuR_path(glue::glue(
+      rds_file <- auguR_path(glue::glue(
         "processed/ecmwf-era5-singlelevels/ecmwf-era5-singlelevels-{func}",
         "/{year}/{year}{sprintf('%02d', month)}_{window}hrs.RDS"
       ))
@@ -519,7 +519,7 @@ annotate_ecmwf_windowed <- function(
 #' @param year Integer year.
 #' @param month Integer calendar month.
 #' @param lsm_file Path to the land-sea mask NetCDF file. Defaults to
-#'   `murmuR_path("ecmwf-era5-singlelevels/ecmwf-land_sea-mask.nc")`.
+#'   `auguR_path("ecmwf-era5-singlelevels/ecmwf-land_sea-mask.nc")`.
 #'
 #' @return An `sf` object (subset to the given month) with additional column
 #'   `inst_lsm`.
@@ -529,7 +529,7 @@ annotate_lsm <- function(
   tracks,
   year,
   month,
-  lsm_file = murmuR_path("ecmwf-era5-singlelevels/ecmwf-land_sea-mask.nc")
+  lsm_file = auguR_path("ecmwf-era5-singlelevels/ecmwf-land_sea-mask.nc")
 ) {
   assertthat::assert_that(is.numeric(year), is.numeric(month))
 
@@ -664,9 +664,9 @@ annotate_radar_vpts <- function(radar, year, month) {
     sf::st_transform(4326)
 
   mo <- sprintf("%02d", month)
-  pl_file     <- murmuR_path(glue::glue("ecmwf-era5-pressurelevels/{year}/{year}{mo}.nc"))
-  pl_hum_file <- murmuR_path(glue::glue("ecmwf-era5-pressurelevels/{year}/{year}{mo}_hum.nc"))
-  sl_file     <- murmuR_path(glue::glue("ecmwf-era5-singlelevels/{year}/{year}{mo}.nc"))
+  pl_file     <- auguR_path(glue::glue("ecmwf-era5-pressurelevels/{year}/{year}{mo}.nc"))
+  pl_hum_file <- auguR_path(glue::glue("ecmwf-era5-pressurelevels/{year}/{year}{mo}_hum.nc"))
+  sl_file     <- auguR_path(glue::glue("ecmwf-era5-singlelevels/{year}/{year}{mo}.nc"))
 
   bbox <- sf::st_bbox(radar_sf)
 

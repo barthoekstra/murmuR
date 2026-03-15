@@ -81,7 +81,7 @@ generate_pl_request <- function(year, month, area = simulation_area) {
     time            = paste0(sprintf("%02d", 0:23), ":00"),
     area            = c(area[["ymax"]], area[["xmin"]], area[["ymin"]], area[["xmax"]]),
     dataset_short_name = "reanalysis-era5-pressure-levels",
-    target = murmuR_path(glue::glue(
+    target = auguR_path(glue::glue(
       "ecmwf-era5-pressurelevels/{year}/{year}{sprintf('%02i', month)}.nc"
     ))
   )
@@ -109,7 +109,7 @@ generate_pl_request_humidity <- function(year, month, area = simulation_area) {
     time            = paste0(sprintf("%02d", 0:23), ":00"),
     area            = c(area[["ymax"]], area[["xmin"]], area[["ymin"]], area[["xmax"]]),
     dataset_short_name = "reanalysis-era5-pressure-levels",
-    target = murmuR_path(glue::glue(
+    target = auguR_path(glue::glue(
       "ecmwf-era5-pressurelevels/{year}/{year}{sprintf('%02i', month)}_hum.grib"
     ))
   )
@@ -140,7 +140,7 @@ generate_sl_request <- function(year, month, area = simulation_area) {
     time            = paste0(sprintf("%02d", 0:23), ":00"),
     area            = c(area[["ymax"]], area[["xmin"]], area[["ymin"]], area[["xmax"]]),
     dataset_short_name = "reanalysis-era5-single-levels",
-    target = murmuR_path(glue::glue(
+    target = auguR_path(glue::glue(
       "ecmwf-era5-singlelevels/{year}/{year}{sprintf('%02i', month)}.nc"
     ))
   )

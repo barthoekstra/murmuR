@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # Submit initial model benchmark jobs to Slurm via batchtools
-library(murmuR)
+library(auguR)
 library(batchtools)
 library(data.table)
 
@@ -8,7 +8,7 @@ reg_dir <- "init_model_benchmark/batchtools_registry"
 if (!dir.exists(reg_dir)) {
   reg <- makeExperimentRegistry(
     file.dir = reg_dir,
-    packages = c("murmuR", "mlr3", "mlr3verse", "mlr3learners",
+    packages = c("auguR", "mlr3", "mlr3verse", "mlr3learners",
                  "mlr3extralearners", "mlr3pipelines", "lightgbm",
                  "duckdb", "rlang")
   )
@@ -16,7 +16,7 @@ if (!dir.exists(reg_dir)) {
   reg <- loadRegistry(reg_dir, writeable = TRUE)
 }
 
-tmpl <- system.file("templates/slurm/init_benchmarks.tmpl", package = "murmuR")
+tmpl <- system.file("templates/slurm/init_benchmarks.tmpl", package = "auguR")
 reg$cluster.functions <- makeClusterFunctionsSlurm(template = tmpl)
 
 radars        <- c("nlhrw", "nldhl")
@@ -27,7 +27,7 @@ all_learners <- unlist(make_learners(), recursive = FALSE)
 
 addAlgorithm("benchmark", fun = function(job, data, instance,
                                          radar, season, learner, sampling, ...) {
-  library(murmuR)
+  library(auguR)
   do_init_model_benchmark(radar = radar, season = season,
                            sampling = sampling, learner = learner)
 })

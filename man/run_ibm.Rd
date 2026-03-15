@@ -75,7 +75,7 @@ out <- run_ibm(era5_files, cohort, nbirds = 100, nsims = 10)
 }\if{html}{\out{</div>}}
 
 Workers launched in parallel can only access installed packages.
-If you are developing \code{murmuR} with \code{devtools::load_all()}, run in
+If you are developing \code{auguR} with \code{devtools::load_all()}, run in
 sequential mode or install the package locally before switching to
 parallel execution.
 }

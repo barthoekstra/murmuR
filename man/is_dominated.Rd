@@ -23,4 +23,3 @@ by each column's metric name.
 Metrics named in \code{minimize_metrics} are assumed to be minimised (lower is
 better); those in \code{maximize_metrics} are maximised (higher is better).
 }
-\keyword{internal}

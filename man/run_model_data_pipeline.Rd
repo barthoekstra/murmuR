@@ -9,7 +9,9 @@ run_model_data_pipeline(
   years,
   seasons = c("autumn", "spring"),
   use_sims = c(TRUE, FALSE),
-  quickrun = FALSE
+  quickrun = FALSE,
+  workers = max(1L, floor(future::availableCores()/2)),
+  batch_size = 500L
 )
 }
 \arguments{
@@ -25,12 +27,22 @@ are used. If \code{c(TRUE, FALSE)}, both versions are produced. Defaults to
 
 \item{quickrun}{Logical. If \code{TRUE}, only the \verb{_3km_noninterpolated} variant
 is written. Defaults to \code{FALSE}.}
+
+\item{workers}{Integer. Number of parallel workers. Each worker receives a
+full copy of the in-memory data objects, so fewer workers = less memory.
+Use \code{1L} for fully sequential processing (no serialization overhead).
+Defaults to half the available cores.}
+
+\item{batch_size}{Integer. Number of time steps to process per batch.
+After each batch, intermediate results are collected and garbage-collected.
+Smaller batches use less peak memory but have more overhead. Defaults to
+\code{500L}. Set to \code{Inf} to disable batching.}
 }
 \value{
 Invisibly \code{NULL}.
 }
 \description{
-For each combination of \code{radars} × \code{years} × \code{seasons}, loads all
+For each combination of \code{radars} x \code{years} x \code{seasons}, loads all
 annotation layers, runs \code{\link[=process_tidx]{process_tidx()}} in parallel, interpolates to
 5-minute resolution, merges with vpts, and writes model-data parquet files.
 }

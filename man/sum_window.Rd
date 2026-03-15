@@ -16,5 +16,5 @@ Numeric vector the same length as \code{x}.
 }
 \description{
 Computes the trailing sum over a window of \code{windowsize} timesteps using
-\code{terra:::roll()}.
+\code{terra::roll()}.
 }

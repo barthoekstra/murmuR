@@ -27,6 +27,6 @@ cluster. Defaults to \code{"ibm-ml/simjob.sh"}.}
 A list of \code{system()} return values, one per submitted job.
 }
 \description{
-Submits one Slurm job per year × season combination where simulation output
+Submits one Slurm job per year x season combination where simulation output
 files are missing. The job script must already be in place on the cluster.
 }

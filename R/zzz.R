@@ -6,7 +6,7 @@ NULL
 utils::globalVariables(".")
 
 .onLoad <- function(libname, pkgname) {
-  options(murmuR.data_path = getOption("murmuR.data_path", default = "data/"))
+  options(auguR.data_path = getOption("auguR.data_path", default = "data/"))
 
   mlr3::mlr_measures$add("regr.peaknights",           MeasureRegrPeakNightsIdentified)
   mlr3::mlr_measures$add("regr.peaknightslowalt",      MeasureRegrPeakNightsIdentifiedLowAltitude)
@@ -22,14 +22,24 @@ utils::globalVariables(".")
   mlr3::mlr_measures$add("regr.nightsneededlowaltrtt", MeasureRegrMigrationNightsNeededLowAltRelToTruth)
 }
 
-#' Construct a path relative to the murmuR data directory
+.onAttach <- function(libname, pkgname) {
+  packageStartupMessage(
+    "auguR -- reading the flight of birds to forecast the future\n",
+    "    In ancient Rome, augures were priests who interpreted the\n",
+    "    will of the gods by studying the flight patterns of birds.\n",
+    "    This package follows in that tradition: simulating bird\n",
+    "    flight to forecast bird migration."
+  )
+}
+
+#' Construct a path relative to the auguR data directory
 #'
-#' Returns a file path by joining the `murmuR.data_path` option with the
+#' Returns a file path by joining the `auguR.data_path` option with the
 #' supplied path components. The data path can be configured via
-#' `options(murmuR.data_path = "/path/to/data")`.
+#' `options(auguR.data_path = "/path/to/data")`.
 #'
 #' @param ... Path components passed to [file.path()].
 #'
 #' @return A character string with the full path.
 #' @export
-murmuR_path <- function(...) file.path(getOption("murmuR.data_path"), ...)
+auguR_path <- function(...) file.path(getOption("auguR.data_path"), ...)

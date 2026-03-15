@@ -27,7 +27,7 @@ Defaults to \code{FALSE}.}
 Invisibly, a nested list of output file paths.
 }
 \description{
-For each combination of \code{radars} × \code{years} × \code{seasons}, intersects the
+For each combination of \code{radars} x \code{years} x \code{seasons}, intersects the
 chunked simulation tracks with the radar catchment area and wedge buffer,
 applies \code{\link[=filter_relevant_tracks]{filter_relevant_tracks()}}, and saves the results. Also aggregates
 per-chunk files into season-level RDS files (including non-migrating

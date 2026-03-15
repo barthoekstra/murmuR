@@ -29,7 +29,7 @@ run_annotation_pipeline(
 Invisibly \code{NULL}.
 }
 \description{
-Iterates over all combinations of \code{radars} × \code{years} × \code{seasons} × \code{months}
-× annotation types and calls the relevant annotation function. After all
+Iterates over all combinations of \code{radars} x \code{years} x \code{seasons} x \code{months}
+x annotation types and calls the relevant annotation function. After all
 months are done, aggregates per-month files into season-level RDS files.
 }

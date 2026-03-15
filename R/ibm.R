@@ -759,7 +759,7 @@ Simulation <- R6::R6Class(
 #' ```
 #'
 #' Workers launched in parallel can only access installed packages.
-#' If you are developing `murmuR` with `devtools::load_all()`, run in
+#' If you are developing `auguR` with `devtools::load_all()`, run in
 #' sequential mode or install the package locally before switching to
 #' parallel execution.
 #'
@@ -809,9 +809,9 @@ run_ibm <- function(
   }
 
   if (!inherits(future::plan(), "sequential")) {
-    if (!dirname(system.file(package = "murmuR")) %in% .libPaths()) {
+    if (!dirname(system.file(package = "auguR")) %in% .libPaths()) {
       stop(
-        "Parallel execution requires 'murmuR' to be installed. ",
+        "Parallel execution requires 'auguR' to be installed. ",
         "Please install package before retrying."
       )
     }

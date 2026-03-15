@@ -1,6 +1,15 @@
-^murmuR\.Rproj$
+^auguR\.Rproj$
 ^\.Rproj\.user$
 ^LICENSE\.md$
 ^air\.toml$
 ^analysis$
 ^figures$
+^data$
+^_data$
+^output$
+^CLAUDE\.md$
+^README\.md$
+^Rplots\.pdf$
+^comparison_murmuR_vs_ibm-ml\.md$
+^torefactor\.md$
+^\.claude$

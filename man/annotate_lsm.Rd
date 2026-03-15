@@ -8,7 +8,7 @@ annotate_lsm(
   tracks,
   year,
   month,
-  lsm_file = murmuR_path("ecmwf-era5-singlelevels/ecmwf-land_sea-mask.nc")
+  lsm_file = auguR_path("ecmwf-era5-singlelevels/ecmwf-land_sea-mask.nc")
 )
 }
 \arguments{
@@ -20,7 +20,7 @@ annotate_lsm(
 \item{month}{Integer calendar month.}
 
 \item{lsm_file}{Path to the land-sea mask NetCDF file. Defaults to
-\code{murmuR_path("ecmwf-era5-singlelevels/ecmwf-land_sea-mask.nc")}.}
+\code{auguR_path("ecmwf-era5-singlelevels/ecmwf-land_sea-mask.nc")}.}
 }
 \value{
 An \code{sf} object (subset to the given month) with additional column

@@ -29,7 +29,7 @@ run_ecmwf_preprocessing(
 Invisibly, a list of written file paths.
 }
 \description{
-For each year × window × function combination, computes rolling-window
+For each year x window x function combination, computes rolling-window
 aggregations over the ERA5 single-level files and saves the results as RDS
-files. Wraps \code{\link[stars:st_apply]{stars::st_apply()}} with the window functions from \link{ecmwf.R}.
+files. Wraps \code{\link[stars:st_apply]{stars::st_apply()}} with the window functions from \code{ecmwf.R}.
 }
