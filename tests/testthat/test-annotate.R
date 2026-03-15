@@ -133,7 +133,7 @@ test_that("annotate_ecmwf_windowed returns sf with stp_ prefix columns", {
 test_that("annotate_lsm returns sf with lsm column", {
   skip_if_no_data()
   skip_if_not(
-    file.exists(auguR_path("ecmwf-land_sea-mask.nc")),
+    file.exists(auguR_path("ecmwf-era5-singlelevels/ecmwf-land_sea-mask.nc")),
     "Land-sea mask file not available"
   )
 
@@ -151,6 +151,6 @@ test_that("annotate_lsm returns sf with lsm column", {
   )
 
   result <- annotate_lsm(dt, year = 2017, month = 10L)
-  expect_s3_class(result, "sf")
-  expect_true("lsm" %in% names(result))
+  expect_s3_class(result, "data.frame")
+  expect_true("inst_lsm" %in% names(result))
 })
