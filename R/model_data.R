@@ -80,11 +80,7 @@ load_instantaneous_conditions <- function(radar, year, season, nomig = FALSE) {
   annotations <- lapply(paste0(basepaths, ".RDS"), readRDS)
   for (ann in annotations) data.table::setkeyv(ann, c("tidx", "bird"))
 
-  result <- annotations[[1]]
-  for (i in seq(2, length(annotations))) {
-    result <- merge(result, annotations[[i]])
-  }
-  result
+  Reduce(merge, annotations)
 }
 
 #' Load stopover condition annotations
@@ -115,8 +111,7 @@ load_stopover_conditions <- function(radar, year, season, nomig = FALSE) {
     }
   }
 
-  result <- annotations[[1]]
-  for (i in seq(2, length(annotations))) result <- merge(result, annotations[[i]])
+  result <- Reduce(merge, annotations)
 
   remove_cols <- intersect(c("stp_time", "stp_datetime", "geometry"), names(result))
   if (length(remove_cols) > 0L) result[, (remove_cols) := NULL]
@@ -246,7 +241,7 @@ process_tidx <- function(
   row_data         <- data.table::data.table(tidx = tidx_val, nr_birds = nr_birds)
 
   add_cols <- function(means) {
-    for (col in names(means)) row_data[, (col) := means[[col]]]
+    row_data[, names(means) := means]
   }
 
   if (nr_birds > 0L) {
@@ -261,6 +256,44 @@ process_tidx <- function(
   }
 
   row_data
+}
+
+#' Interpolate columns from a source data.table to a target time grid
+#'
+#' Core interpolation engine used by both [interpolate_to_5min()] and
+#' [interpolate_radar_to_5min()]. Linear interpolation for numeric columns;
+#' nearest-value carry-forward for non-numeric columns.
+#'
+#' @param src A `data.table` with a `datetime` column and columns to
+#'   interpolate.
+#' @param time_seq POSIXct vector. Target time grid.
+#' @param skip_cols Character vector. Column names in `src` to exclude from
+#'   interpolation (e.g. grouping keys). These are NOT copied to the output.
+#'
+#' @return A `data.table` with `datetime`, `interpolated`, and all
+#'   interpolated columns.
+#'
+#' @keywords internal
+interpolate_cols_to_grid <- function(src, time_seq, skip_cols = character(0)) {
+  dt_out <- data.table::data.table(datetime = time_seq)
+  dt_out[, interpolated := !(datetime %in% src$datetime)]
+
+  cols_to_interp <- setdiff(names(src), c("datetime", skip_cols))
+  src_t <- as.numeric(src$datetime)
+  out_t <- as.numeric(dt_out$datetime)
+
+  for (col in cols_to_interp) {
+    if (is.numeric(src[[col]])) {
+      dt_out[[col]] <- stats::approx(
+        x = src_t, y = src[[col]],
+        xout = out_t, method = "linear"
+      )$y
+    } else {
+      dt_out[[col]] <- src[[col]][findInterval(out_t, src_t)]
+    }
+  }
+
+  dt_out
 }
 
 #' Interpolate an hourly data.table to 5-minute resolution
@@ -280,35 +313,19 @@ interpolate_to_5min <- function(dt) {
   max_time <- max(dt$datetime)
   time_seq <- seq(from = min_time, to = max_time, by = "5 min")
 
-  dt_5min  <- data.table::data.table(datetime = time_seq)
+  dt_5min <- interpolate_cols_to_grid(dt, time_seq, skip_cols = c("tidx", "yday"))
+
   dt_5min[, tidx := seq_len(.N)]
 
-  intervals        <- findInterval(as.numeric(dt_5min$datetime), as.numeric(dt$datetime))
+  intervals <- findInterval(as.numeric(dt_5min$datetime), as.numeric(dt$datetime))
   dt_5min[, tidx_orig := dt$tidx[pmax(intervals, 1)]]
 
-  exact        <- dt_5min$datetime %in% dt$datetime
-  match_idx    <- match(dt_5min$datetime[exact], dt$datetime)
+  exact     <- dt_5min$datetime %in% dt$datetime
+  match_idx <- match(dt_5min$datetime[exact], dt$datetime)
   dt_5min$tidx_orig[exact] <- dt$tidx[match_idx]
-
-  cols_to_interp <- setdiff(names(dt), c("tidx", "datetime", "yday"))
 
   dt_5min[, yday := dt$yday[findInterval(as.numeric(datetime), as.numeric(dt$datetime))]]
 
-  for (col in cols_to_interp) {
-    if (is.numeric(dt[[col]])) {
-      dt_5min[[col]] <- stats::approx(
-        x = as.numeric(dt$datetime), y = dt[[col]],
-        xout = as.numeric(dt_5min$datetime), method = "linear"
-      )$y
-    } else {
-      dt_5min[[col]] <- dt[[col]][findInterval(
-        as.numeric(dt_5min$datetime), as.numeric(dt$datetime)
-      )]
-    }
-  }
-
-  dt_5min[, interpolated := TRUE]
-  dt_5min[datetime %in% dt$datetime, interpolated := FALSE]
   dt_5min
 }
 
@@ -330,22 +347,9 @@ interpolate_radar_to_5min <- function(rdr) {
   time_seq <- seq(from = min_time, to = max_time, by = "5 min")
 
   result_list <- lapply(heights, function(h) {
-    hdata  <- rdr[height == h]
-    dt_5m  <- data.table::data.table(datetime = time_seq, height = h)
-    dt_5m[, interpolated := !(datetime %in% hdata$datetime)]
-
-    for (col in setdiff(names(hdata), c("datetime", "height"))) {
-      if (is.numeric(hdata[[col]])) {
-        dt_5m[[col]] <- stats::approx(
-          x = as.numeric(hdata$datetime), y = hdata[[col]],
-          xout = as.numeric(dt_5m$datetime), method = "linear"
-        )$y
-      } else {
-        dt_5m[[col]] <- hdata[[col]][findInterval(
-          as.numeric(dt_5m$datetime), as.numeric(hdata$datetime)
-        )]
-      }
-    }
+    hdata <- rdr[height == h]
+    dt_5m <- interpolate_cols_to_grid(hdata, time_seq, skip_cols = c("datetime", "height"))
+    dt_5m[, height := h]
     dt_5m
   })
 

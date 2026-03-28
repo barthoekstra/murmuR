@@ -1,3 +1,51 @@
+#' Group stars objects by matching dimension shapes
+#'
+#' Groups a list of stars objects by their spatial/temporal dimension
+#' signatures, enabling correct concatenation of ERA5 files with
+#' varying time dimensions or variable sets.
+#'
+#' @param stars_list A list of `stars` objects.
+#'
+#' @return A named list of lists, grouped by dimension hash.
+#'
+#' @keywords internal
+group_by_dims <- function(stars_list) {
+  keys <- vapply(
+    stars_list,
+    function(s) {
+      d <- stars::st_dimensions(s)
+      paste(
+        d$longitude$to,
+        d$latitude$to,
+        d$level$values,
+        d$time$to - d$time$from,
+        d$time$offset,
+        sep = "_"
+      )
+    },
+    ""
+  )
+  split(stars_list, keys)
+}
+
+#' Filter tracks to a single calendar month
+#'
+#' @param tracks An `sf` or `data.frame` object with a `datetime` column.
+#' @param year Integer year.
+#' @param month Integer calendar month.
+#' @param extra_filter Logical vector (recycled). Additional row filter
+#'   applied alongside the date range. Defaults to `TRUE` (no extra filter).
+#'
+#' @return Subset of `tracks` within the month boundary satisfying
+#'   `extra_filter`.
+#'
+#' @keywords internal
+filter_tracks_to_month <- function(tracks, year, month, extra_filter = TRUE) {
+  start <- as.POSIXct(sprintf("%d-%02d-01", year, month),     tz = "UTC")
+  end   <- as.POSIXct(sprintf("%d-%02d-01", year, month + 1), tz = "UTC")
+  tracks[tracks$datetime >= start & tracks$datetime < end & extra_filter, ]
+}
+
 #' Annotate tracks with instantaneous ECMWF (ERA5) variables
 #'
 #' This function extracts **instantaneous meteorological variables** from
@@ -44,31 +92,6 @@ annotate_ecmwf_inst <- function(tracks, era5_files, pressure_level = 850) {
 
   if (!is.null(pressure_level)) {
     ecmwf_stars <- lapply(era5_files, read_nc_subset, bbox, pressure_level)
-
-    # Group by matching dimension shapes
-    # This is a hacky but hopefully somewhat robust way of combining different
-    # generations of ERA5 NetCDF files, with varying time dimensions and units.
-    # In this case it is also used to concatenate two files where only one has a
-    # `z` variable
-    group_by_dims <- function(stars_list) {
-      # Use grid hash (spatial + level + time) as grouping key
-      keys <- vapply(
-        stars_list,
-        function(s) {
-          d <- stars::st_dimensions(s)
-          paste(
-            d$longitude$to, # Not needed to incorporate lat/lon
-            d$latitude$to,
-            d$level$values, # Nor levels, but doesn't hurt either
-            d$time$to - d$time$from,
-            d$time$offset,
-            sep = "_"
-          )
-        },
-        ""
-      )
-      split(stars_list, keys)
-    }
 
     groups <- group_by_dims(ecmwf_stars)
 
@@ -410,92 +433,66 @@ annotate_ecmwf_windowed <- function(
   assertthat::assert_that(is.numeric(year), is.numeric(month))
 
   tracks_sf <- tracks_as_sf(tracks)
-  tracks_sf <- tracks_sf[
-    tracks_sf$datetime >= as.POSIXct(
-      glue::glue("{year}-{sprintf('%02d', month)}-01 00:00:00"), tz = "UTC"
-    ) &
-    tracks_sf$datetime < as.POSIXct(
-      glue::glue("{year}-{sprintf('%02d', month + 1)}-01 00:00:00"), tz = "UTC"
-    ) &
-    tracks_sf$state == 0,
-  ]
+  tracks_sf <- filter_tracks_to_month(tracks_sf, year, month,
+                                      extra_filter = tracks_sf$state == 0)
 
   bbox <- bbox_from_tracks(tracks_sf, buffer_deg = 0.25)
 
-  annotations_all <- vector("list", length(windows))
-
-  for (wi in seq_along(windows)) {
-    window <- windows[[wi]]
-    anns_window <- vector("list", length(functions))
-
-    for (fi in seq_along(functions)) {
-      func <- functions[[fi]]
-      rds_file <- murmuR_path(glue::glue(
-        "processed/ecmwf-era5-singlelevels/ecmwf-era5-singlelevels-{func}",
-        "/{year}/{year}{sprintf('%02d', month)}_{window}hrs.RDS"
-      ))
-      sl_windowed <- readRDS(rds_file)
-
-      # Dimension correction for old-format files where x/y are wrong indices
-      x_wrong <- seq(0.5, 120.5, by = 1)
-      y_wrong <- seq(92.5, 0.5, by = -1)
-      x_correct <- seq(simulation_area["xmin"], simulation_area["xmax"], by = 0.25)
-      y_correct  <- seq(simulation_area["ymax"], simulation_area["ymin"], by = -0.25)
-
-      xdim <- if ("x" %in% names(stars::st_dimensions(sl_windowed))) "x" else "longitude"
-      ydim <- if ("y" %in% names(stars::st_dimensions(sl_windowed))) "y" else "latitude"
-
-      xd <- stars::st_get_dimension_values(sl_windowed, xdim)
-      yd <- stars::st_get_dimension_values(sl_windowed, ydim)
-
-      if (isTRUE(all.equal(x_wrong, xd)) && isTRUE(all.equal(y_wrong, yd))) {
-        sl_windowed <- stars::st_set_dimensions(sl_windowed, xdim, values = x_correct)
-        sl_windowed <- stars::st_set_dimensions(sl_windowed, ydim, values = y_correct)
-      }
-
-      sf::st_crs(sl_windowed) <- 4326
-      sl_windowed <- sf::st_crop(sl_windowed, bbox)
-
-      ann <- split(tracks_sf, lubridate::week(tracks_sf$datetime))
-      ann <- lapply(ann, function(x) {
-        as.data.frame(stars::st_extract(sl_windowed, at = x,
-                                        time_column = "datetime",
-                                        interpolate_time = FALSE))
-      })
-      ann <- dplyr::bind_rows(ann)
-      ann <- sf::st_as_sf(ann)
-      ann <- dplyr::rename_with(ann,
-        .fn = ~ paste0(.x, "_", window, "hrs_", func),
-        .cols = !dplyr::any_of(c("time", "datetime", "geometry"))
-      )
-
-      anns_window[[fi]] <- ann
-      rm(sl_windowed)
-      gc()
-    }
-
-    extra_cols <- c("time", "datetime", "geometry")
-    annotations_all[[wi]] <- do.call(
-      cbind,
-      c(
-        list(anns_window[[1]]),
-        lapply(anns_window[-1], function(x) sf::st_drop_geometry(
-          dplyr::select(x, !dplyr::any_of(extra_cols))
-        ))
-      )
-    )
-  }
+  grid <- tidyr::crossing(
+    window = windows,
+    func   = functions
+  )
 
   extra_cols <- c("time", "datetime", "geometry")
-  result <- do.call(
-    cbind,
-    c(
-      list(annotations_all[[1]]),
-      lapply(annotations_all[-1], function(x) sf::st_drop_geometry(
-        dplyr::select(x, !dplyr::any_of(extra_cols))
-      ))
+
+  # Dimension correction constants for old-format files
+  x_wrong   <- seq(0.5, 120.5, by = 1)
+  y_wrong   <- seq(92.5, 0.5, by = -1)
+  x_correct <- seq(simulation_area["xmin"], simulation_area["xmax"], by = 0.25)
+  y_correct <- seq(simulation_area["ymax"], simulation_area["ymin"], by = -0.25)
+
+  annotation_list <- purrr::pmap(grid, function(window, func) {
+    rds_file <- murmuR_path(glue::glue(
+      "processed/ecmwf-era5-singlelevels/ecmwf-era5-singlelevels-{func}",
+      "/{year}/{year}{sprintf('%02d', month)}_{window}hrs.RDS"
+    ))
+    sl_windowed <- readRDS(rds_file)
+
+    xdim <- if ("x" %in% names(stars::st_dimensions(sl_windowed))) "x" else "longitude"
+    ydim <- if ("y" %in% names(stars::st_dimensions(sl_windowed))) "y" else "latitude"
+
+    xd <- stars::st_get_dimension_values(sl_windowed, xdim)
+    yd <- stars::st_get_dimension_values(sl_windowed, ydim)
+
+    if (isTRUE(all.equal(x_wrong, xd)) && isTRUE(all.equal(y_wrong, yd))) {
+      sl_windowed <- stars::st_set_dimensions(sl_windowed, xdim, values = x_correct)
+      sl_windowed <- stars::st_set_dimensions(sl_windowed, ydim, values = y_correct)
+    }
+
+    sf::st_crs(sl_windowed) <- 4326
+    sl_windowed <- sf::st_crop(sl_windowed, bbox)
+
+    ann <- split(tracks_sf, lubridate::week(tracks_sf$datetime))
+    ann <- lapply(ann, function(x) {
+      as.data.frame(stars::st_extract(sl_windowed, at = x,
+                                      time_column = "datetime",
+                                      interpolate_time = FALSE))
+    })
+    ann <- dplyr::bind_rows(ann)
+    ann <- sf::st_as_sf(ann)
+    ann <- dplyr::rename_with(ann,
+      .fn = ~ paste0(.x, "_", window, "hrs_", func),
+      .cols = !dplyr::any_of(extra_cols)
     )
-  )
+
+    rm(sl_windowed)
+    gc()
+    ann
+  })
+
+  result <- Reduce(function(x, y) {
+    cbind(x, sf::st_drop_geometry(dplyr::select(y, !dplyr::any_of(extra_cols))))
+  }, annotation_list)
   result <- sf::st_as_sf(result)
 
   id_cols <- dplyr::select(sf::st_drop_geometry(tracks_sf), tidx, bird)
@@ -538,14 +535,7 @@ annotate_lsm <- function(
   }
 
   tracks_sf <- tracks_as_sf(tracks)
-  tracks_sf <- tracks_sf[
-    tracks_sf$datetime >= as.POSIXct(
-      glue::glue("{year}-{sprintf('%02d', month)}-01 00:00:00"), tz = "UTC"
-    ) &
-    tracks_sf$datetime < as.POSIXct(
-      glue::glue("{year}-{sprintf('%02d', month + 1)}-01 00:00:00"), tz = "UTC"
-    ),
-  ]
+  tracks_sf <- filter_tracks_to_month(tracks_sf, year, month)
 
   ecmwf_lsm <- stars::read_ncdf(lsm_file, var = "lsm")
   sf::st_crs(ecmwf_lsm) <- 4326
@@ -737,10 +727,11 @@ annotate_radar_vpts <- function(radar, year, month) {
           rdr_u = u, rdr_v = v, rdr_t = t, rdr_cc = cc, rdr_q = q, rdr_r = r,
           stringsAsFactors = FALSE
         )
-        for (var in c("u", "v", "t", "cc", "q", "r")) {
-          fits <- make_rows(var, get(var))
-          for (nm in names(fits)) row[[nm]] <- fits[[nm]]
-        }
+        fit_cols <- unlist(lapply(
+          c("u", "v", "t", "cc", "q", "r"),
+          function(var) make_rows(var, get(var))
+        ), recursive = FALSE)
+        row[names(fit_cols)] <- fit_cols
 
         row$rdr_cbh  <- as.numeric(vals_sl["cbh",  , i])
         row$rdr_blh  <- as.numeric(vals_sl["blh",  , i])

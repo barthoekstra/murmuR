@@ -1,7 +1,7 @@
 #' @keywords internal
 #' @import data.table
 #' @import ncmeta
-#' @importFrom stats cor sd
+#' @importFrom stats cor runif sd
 #' @importFrom lightgbm lgb.importance
 #' @importFrom mlr3extralearners LearnerRegrGBM
 #' @importFrom mlr3mbo bayesopt_ego
@@ -38,24 +38,18 @@ utils::globalVariables(c(
  "stp_lsm",
 
  # mlr3
- "regr.rmse"
+ "regr.rmse",
+
+ # R6 internals
+ "super"
 ))
 
 .onLoad <- function(libname, pkgname) {
   options(murmuR.data_path = getOption("murmuR.data_path", default = "data/"))
 
-  mlr3::mlr_measures$add("regr.peaknights",           MeasureRegrPeakNightsIdentified)
-  mlr3::mlr_measures$add("regr.peaknightslowalt",      MeasureRegrPeakNightsIdentifiedLowAltitude)
-  mlr3::mlr_measures$add("regr.propmig",               MeasureRegrMigrationProportion)
-  mlr3::mlr_measures$add("regr.propmiglowalt",         MeasureRegrMigrationProportionLowAltitude)
-  mlr3::mlr_measures$add("regr.propmigrtt",            MeasureRegrMigrationProportionRelToTruth)
-  mlr3::mlr_measures$add("regr.propmiglowaltrtt",      MeasureRegrMigrationProportionLowAltitudeRelToTruth)
-  mlr3::mlr_measures$add("regr.peakhours",             MeasureRegrPeakHoursIdentified)
-  mlr3::mlr_measures$add("regr.peakhourslowalt",       MeasureRegrPeakHoursIdentifiedLowAltitude)
-  mlr3::mlr_measures$add("regr.nightsneeded",          MeasureRegrMigrationNightsNeeded)
-  mlr3::mlr_measures$add("regr.nightsneededlowalt",    MeasureRegrMigrationNightsNeededLowAlt)
-  mlr3::mlr_measures$add("regr.nightsneededrtt",       MeasureRegrMigrationNightsNeededRelToTruth)
-  mlr3::mlr_measures$add("regr.nightsneededlowaltrtt", MeasureRegrMigrationNightsNeededLowAltRelToTruth)
+  for (id in names(.migration_measures)) {
+    mlr3::mlr_measures$add(id, .migration_measures[[id]])
+  }
 }
 
 

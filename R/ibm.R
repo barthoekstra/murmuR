@@ -426,20 +426,6 @@ Environment <- R6::R6Class(
       pt <- sf::st_point(c(lon, lat))
       pos <- sf::st_sfc(pt, crs = 4326)
 
-      # @TODO: Below is a horrible workaround to extract wind at a given location
-      # There must be a simpler way to do this, but the stars approach throws errors
-      # wind_t <- stars::st_extract(self$windfield[c("u", "v"),,,tidx], pos)
-      # wind_t <- stars::st_extract(self$windfield %>%
-      #                               slice(time, tidx) %>%
-      #                               slice(level, 7), pos)
-      # wind_t_u <- raster::extract(
-      #   suppressWarnings(as(self$windfield["u",,,7,tidx], "Raster")),
-      #   sf::st_as_sf(pos)
-      # )
-      # wind_t_v <- raster::extract(
-      #   suppressWarnings(as(self$windfield["v",,,7,tidx], "Raster")),
-      #   sf::st_as_sf(pos)
-      # )
       u <- units::drop_units(stars::st_extract(
         self$windfield["u", , , self$plid, tidx],
         pos
@@ -448,10 +434,6 @@ Environment <- R6::R6Class(
         self$windfield["v", , , self$plid, tidx],
         pos
       ))$v
-      # u <- wind_t_u
-      # v <- wind_t_v
-      # u <- units::drop_units(wind_t$u)
-      # v <- units::drop_units(wind_t$v)
       wind_speed <- sqrt(u^2 + v^2)
       wind_dir <- deg2rad(
         (uv2deg(u, v) -
@@ -608,34 +590,12 @@ Simulation <- R6::R6Class(
     #' Spawn birds to simulate
     spawn_birds = function() {
       self$birds <- list()
+      sample_bbox <- sf::st_bbox(self$env$bounds)
+
       for (i in 1:self$settings$num_birds) {
-        # Sample spawn location
-        sample_bbox <- sf::st_bbox(self$env$bounds)
-        if (self$settings$season == "autumn") {
-          if (runif(1) > 0.5) {
-            lat <- sample_bbox$ymax
-            lat <- lat - runif(1, min = 0, max = 10)
-            lon <- runif(1, min = sample_bbox$xmin, max = sample_bbox$xmax)
-            lon <- lon - runif(1, min = 0, max = 15)
-          } else {
-            lat <- runif(1, min = sample_bbox$ymin, max = sample_bbox$ymax)
-            lat <- lat - runif(1, min = 0, max = 10)
-            lon <- sample_bbox$xmax
-            lon <- lon - runif(1, min = 0, max = 15)
-          }
-        } else if (self$settings$season == "spring") {
-          if (runif(1) > 0.5) {
-            lat <- sample_bbox$ymin
-            lat <- lat + runif(1, min = 0, max = 10)
-            lon <- runif(1, min = sample_bbox$xmin, max = sample_bbox$xmax)
-            lon <- lon + runif(1, min = 0, max = 15)
-          } else {
-            lat <- runif(1, min = sample_bbox$ymin, max = sample_bbox$ymax)
-            lat <- lat + runif(1, min = 0, max = 10)
-            lon <- sample_bbox$xmin
-            lon <- lon + runif(1, min = 0, max = 15)
-          }
-        }
+        loc <- sample_spawn_location(sample_bbox, self$settings$season)
+        lat <- loc[["lat"]]
+        lon <- loc[["lon"]]
 
         # Sample start day
         # TODO Implement settings-based start dates
@@ -695,18 +655,11 @@ Simulation <- R6::R6Class(
       b <- as.list(bird)
       cat(paste0("Bird: ", b$id, "\n"))
       cat(paste0("Timestep: ", self$env$time[[step]], " (", step, ")\n"))
-      ignore <- mapply(
-        function(x, name) {
-          if (
-            typeof(x)[[1]] %in% c("double", "logical", "integer", "POSIXct")
-          ) {
-            cat(paste0(name, " (", class(x), "): ", x, "\n"))
-          }
-        },
-        b,
-        names(b),
-        SIMPLIFY = FALSE
-      )
+      purrr::walk2(b, names(b), function(x, name) {
+        if (typeof(x)[[1]] %in% c("double", "logical", "integer", "POSIXct")) {
+          cat(paste0(name, " (", class(x), "): ", x, "\n"))
+        }
+      })
       cat(paste0("============================================\n"))
     }
   )
@@ -970,6 +923,36 @@ run_ibm <- function(
   results <- bind_tracks(track_list, ...)
 
   return(results)
+}
+
+
+#' Sample a spawn location for a migratory bird
+#'
+#' @param bbox An `sf::st_bbox` object defining the simulation domain.
+#' @param season Character. `"autumn"` or `"spring"`.
+#'
+#' @return A named numeric vector with elements `lon` and `lat`.
+#'
+#' @keywords internal
+sample_spawn_location <- function(bbox, season) {
+  # Autumn: birds enter from top/right edge, offset inward (negative)
+
+  # Spring: birds enter from bottom/left edge, offset outward (positive)
+  sign <- if (season == "autumn") -1 else 1
+
+  if (runif(1) > 0.5) {
+    # Primary edge: top (autumn) or bottom (spring)
+    lat <- if (season == "autumn") bbox[["ymax"]] else bbox[["ymin"]]
+    lat <- lat + runif(1, 0, 10) * sign
+    lon <- runif(1, bbox[["xmin"]], bbox[["xmax"]]) + runif(1, 0, 15) * sign
+  } else {
+    # Secondary edge: right (autumn) or left (spring)
+    lon <- if (season == "autumn") bbox[["xmax"]] else bbox[["xmin"]]
+    lon <- lon + runif(1, 0, 15) * sign
+    lat <- runif(1, bbox[["ymin"]], bbox[["ymax"]]) + runif(1, 0, 10) * sign
+  }
+
+  c(lon = lon, lat = lat)
 }
 
 

@@ -54,6 +54,7 @@ Imports:
     suncalc,
     terra,
     tictoc,
+    tidyr,
     units
 Suggests:
     optparse,

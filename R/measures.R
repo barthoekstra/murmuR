@@ -209,276 +209,97 @@ calculate_peak_hours_identified <- function(dt, top = 100, height_cutoff = FALSE
 }
 
 # ---------------------------------------------------------------------------
-# mlr3 custom measure R6 classes
+# mlr3 custom measure factory + definitions
 # ---------------------------------------------------------------------------
 
+#' Create a custom migration measure R6 class
+#'
+#' Factory function that generates an R6 class inheriting from
+#' [mlr3::MeasureRegr]. Eliminates boilerplate across the 12 custom measures.
+#'
+#' @param id Character. Measure identifier (e.g. `"regr.peaknights"`).
+#' @param range Numeric vector of length 2. Valid score range.
+#' @param minimize Logical. Whether lower scores are better.
+#' @param required_cols Character vector. Column names to request from the task.
+#' @param score_fn Function. Receives a `data.table` with the `required_cols`
+#'   plus `truth` and `response`, and returns a scalar score.
+#'
+#' @return An R6 class generator (not an instance).
+#'
 #' @keywords internal
-MeasureRegrPeakHoursIdentified <- R6::R6Class(
-  "MeasureRegrPeakHoursIdentified",
-  inherit = mlr3::MeasureRegr,
-  public  = list(
-    initialize = function() {
-      super$initialize(id = "regr.peakhours", packages = character(),
-                       properties = "requires_task", predict_type = "response",
-                       range = c(0, 10), minimize = FALSE)
-    }
-  ),
-  private = list(
-    .score = function(prediction, task, ...) {
-      dt <- task$data(rows = prediction$row_ids,
-                      cols = c("datetime", "height", "night_num", "dens", "vid"))
-      dt$truth    <- prediction$data$truth
-      dt$response <- prediction$data$response
-      calculate_peak_hours_identified(dt, top = 100, height_cutoff = FALSE)
-    }
+make_migration_measure <- function(id, range, minimize, required_cols, score_fn) {
+  R6::R6Class(
+    paste0("MeasureRegr_", id),
+    inherit = mlr3::MeasureRegr,
+    public = list(
+      initialize = function() {
+        super$initialize(
+          id = id, packages = character(),
+          properties = "requires_task", predict_type = "response",
+          range = range, minimize = minimize
+        )
+      }
+    ),
+    private = list(
+      .score = function(prediction, task, ...) {
+        dt <- task$data(rows = prediction$row_ids, cols = required_cols)
+        dt$truth    <- prediction$data$truth
+        dt$response <- prediction$data$response
+        score_fn(dt)
+      }
+    )
   )
+}
+
+# Column sets shared across measure definitions
+.cols_basic <- c("datetime", "height", "night_num", "dens", "vid")
+.cols_mtr   <- c("datetime", "height", "night_num", "dens", "vid", "mtr", "mt")
+
+# All 12 custom measures defined via the factory
+.measure_defs <- list(
+  list(id = "regr.peakhours", range = c(0, 10), minimize = FALSE,
+       cols = .cols_basic,
+       fn = function(dt) calculate_peak_hours_identified(dt, top = 100, height_cutoff = FALSE)),
+  list(id = "regr.peakhourslowalt", range = c(0, 10), minimize = FALSE,
+       cols = .cols_basic,
+       fn = function(dt) calculate_peak_hours_identified(dt, top = 100, height_cutoff = TRUE)),
+  list(id = "regr.peaknights", range = c(0, 10), minimize = FALSE,
+       cols = .cols_basic,
+       fn = function(dt) calculate_top_nights_identified(add_night_ranks(dt), top = 10, height_cutoff = FALSE)),
+  list(id = "regr.peaknightslowalt", range = c(0, 10), minimize = FALSE,
+       cols = .cols_basic,
+       fn = function(dt) calculate_top_nights_identified(add_night_ranks(dt), top = 10, height_cutoff = TRUE)),
+  list(id = "regr.propmig", range = c(0, 1), minimize = FALSE,
+       cols = .cols_mtr,
+       fn = function(dt) calculate_proportion_migration(add_night_ranks(dt), top = 10, height_cutoff = FALSE)),
+  list(id = "regr.propmigrtt", range = c(0, 1), minimize = FALSE,
+       cols = .cols_mtr,
+       fn = function(dt) calculate_proportion_migration(add_night_ranks(dt), top = 10, height_cutoff = FALSE, relative_to_truth = TRUE)),
+  list(id = "regr.propmiglowalt", range = c(0, 1), minimize = FALSE,
+       cols = .cols_mtr,
+       fn = function(dt) calculate_proportion_migration(add_night_ranks(dt), top = 10, height_cutoff = TRUE)),
+  list(id = "regr.propmiglowaltrtt", range = c(0, 1), minimize = FALSE,
+       cols = .cols_mtr,
+       fn = function(dt) calculate_proportion_migration(add_night_ranks(dt), top = 10, height_cutoff = TRUE, relative_to_truth = TRUE)),
+  list(id = "regr.nightsneeded", range = c(-Inf, Inf), minimize = TRUE,
+       cols = .cols_mtr,
+       fn = function(dt) calculate_nights_for_prop(add_night_ranks(dt), prop = 0.5, relative_to_truth = FALSE, height_cutoff = FALSE)),
+  list(id = "regr.nightsneededlowalt", range = c(-Inf, Inf), minimize = TRUE,
+       cols = .cols_mtr,
+       fn = function(dt) calculate_nights_for_prop(add_night_ranks(dt), prop = 0.5, relative_to_truth = FALSE, height_cutoff = TRUE)),
+  list(id = "regr.nightsneededrtt", range = c(0, Inf), minimize = FALSE,
+       cols = .cols_mtr,
+       fn = function(dt) calculate_nights_for_prop(add_night_ranks(dt), prop = 0.5, relative_to_truth = TRUE, height_cutoff = FALSE)),
+  list(id = "regr.nightsneededlowaltrtt", range = c(0, Inf), minimize = FALSE,
+       cols = .cols_mtr,
+       fn = function(dt) calculate_nights_for_prop(add_night_ranks(dt), prop = 0.5, relative_to_truth = TRUE, height_cutoff = TRUE))
 )
 
-#' @keywords internal
-MeasureRegrPeakHoursIdentifiedLowAltitude <- R6::R6Class(
-  "MeasureRegrPeakHoursIdentifiedLowAltitude",
-  inherit = mlr3::MeasureRegr,
-  public  = list(
-    initialize = function() {
-      super$initialize(id = "regr.peakhourslowalt", packages = character(),
-                       properties = "requires_task", predict_type = "response",
-                       range = c(0, 10), minimize = FALSE)
-    }
-  ),
-  private = list(
-    .score = function(prediction, task, ...) {
-      dt <- task$data(rows = prediction$row_ids,
-                      cols = c("datetime", "height", "night_num", "dens", "vid"))
-      dt$truth    <- prediction$data$truth
-      dt$response <- prediction$data$response
-      calculate_peak_hours_identified(dt, top = 100, height_cutoff = TRUE)
-    }
-  )
-)
-
-#' @keywords internal
-MeasureRegrPeakNightsIdentified <- R6::R6Class(
-  "MeasureRegrPeakNightsIdentified",
-  inherit = mlr3::MeasureRegr,
-  public  = list(
-    initialize = function() {
-      super$initialize(id = "regr.peaknights", packages = character(),
-                       properties = "requires_task", predict_type = "response",
-                       range = c(0, 10), minimize = FALSE)
-    }
-  ),
-  private = list(
-    .score = function(prediction, task, ...) {
-      dt <- task$data(rows = prediction$row_ids,
-                      cols = c("datetime", "height", "night_num", "dens", "vid"))
-      dt$truth    <- prediction$data$truth
-      dt$response <- prediction$data$response
-      calculate_top_nights_identified(add_night_ranks(dt), top = 10, height_cutoff = FALSE)
-    }
-  )
-)
-
-#' @keywords internal
-MeasureRegrPeakNightsIdentifiedLowAltitude <- R6::R6Class(
-  "MeasureRegrPeakNightsIdentifiedLowAltitude",
-  inherit = mlr3::MeasureRegr,
-  public  = list(
-    initialize = function() {
-      super$initialize(id = "regr.peaknightslowalt", packages = character(),
-                       properties = "requires_task", predict_type = "response",
-                       range = c(0, 10), minimize = FALSE)
-    }
-  ),
-  private = list(
-    .score = function(prediction, task, ...) {
-      dt <- task$data(rows = prediction$row_ids,
-                      cols = c("datetime", "height", "night_num", "dens", "vid"))
-      dt$truth    <- prediction$data$truth
-      dt$response <- prediction$data$response
-      calculate_top_nights_identified(add_night_ranks(dt), top = 10, height_cutoff = TRUE)
-    }
-  )
-)
-
-#' @keywords internal
-MeasureRegrMigrationProportion <- R6::R6Class(
-  "MeasureRegrMigrationProportion",
-  inherit = mlr3::MeasureRegr,
-  public  = list(
-    initialize = function() {
-      super$initialize(id = "regr.propmig", packages = character(),
-                       properties = "requires_task", predict_type = "response",
-                       range = c(0, 1), minimize = FALSE)
-    }
-  ),
-  private = list(
-    .score = function(prediction, task, ...) {
-      dt <- task$data(rows = prediction$row_ids,
-                      cols = c("datetime", "height", "night_num", "dens", "vid", "mtr", "mt"))
-      dt$truth    <- prediction$data$truth
-      dt$response <- prediction$data$response
-      calculate_proportion_migration(add_night_ranks(dt), top = 10, height_cutoff = FALSE)
-    }
-  )
-)
-
-#' @keywords internal
-MeasureRegrMigrationProportionRelToTruth <- R6::R6Class(
-  "MeasureRegrMigrationProportionRelToTruth",
-  inherit = mlr3::MeasureRegr,
-  public  = list(
-    initialize = function() {
-      super$initialize(id = "regr.propmigrtt", packages = character(),
-                       properties = "requires_task", predict_type = "response",
-                       range = c(0, 1), minimize = FALSE)
-    }
-  ),
-  private = list(
-    .score = function(prediction, task, ...) {
-      dt <- task$data(rows = prediction$row_ids,
-                      cols = c("datetime", "height", "night_num", "dens", "vid", "mtr", "mt"))
-      dt$truth    <- prediction$data$truth
-      dt$response <- prediction$data$response
-      calculate_proportion_migration(add_night_ranks(dt), top = 10,
-                                     height_cutoff = FALSE, relative_to_truth = TRUE)
-    }
-  )
-)
-
-#' @keywords internal
-MeasureRegrMigrationProportionLowAltitude <- R6::R6Class(
-  "MeasureRegrMigrationProportionLowAltitude",
-  inherit = mlr3::MeasureRegr,
-  public  = list(
-    initialize = function() {
-      super$initialize(id = "regr.propmiglowalt", packages = character(),
-                       properties = "requires_task", predict_type = "response",
-                       range = c(0, 1), minimize = FALSE)
-    }
-  ),
-  private = list(
-    .score = function(prediction, task, ...) {
-      dt <- task$data(rows = prediction$row_ids,
-                      cols = c("datetime", "height", "night_num", "dens", "vid", "mtr", "mt"))
-      dt$truth    <- prediction$data$truth
-      dt$response <- prediction$data$response
-      calculate_proportion_migration(add_night_ranks(dt), top = 10, height_cutoff = TRUE)
-    }
-  )
-)
-
-#' @keywords internal
-MeasureRegrMigrationProportionLowAltitudeRelToTruth <- R6::R6Class(
-  "MeasureRegrMigrationProportionLowAltitudeRelToTruth",
-  inherit = mlr3::MeasureRegr,
-  public  = list(
-    initialize = function() {
-      super$initialize(id = "regr.propmiglowaltrtt", packages = character(),
-                       properties = "requires_task", predict_type = "response",
-                       range = c(0, 1), minimize = FALSE)
-    }
-  ),
-  private = list(
-    .score = function(prediction, task, ...) {
-      dt <- task$data(rows = prediction$row_ids,
-                      cols = c("datetime", "height", "night_num", "dens", "vid", "mtr", "mt"))
-      dt$truth    <- prediction$data$truth
-      dt$response <- prediction$data$response
-      calculate_proportion_migration(add_night_ranks(dt), top = 10,
-                                     height_cutoff = TRUE, relative_to_truth = TRUE)
-    }
-  )
-)
-
-#' @keywords internal
-MeasureRegrMigrationNightsNeeded <- R6::R6Class(
-  "MeasureRegrMigrationNightsNeeded",
-  inherit = mlr3::MeasureRegr,
-  public  = list(
-    initialize = function() {
-      super$initialize(id = "regr.nightsneeded", packages = character(),
-                       properties = "requires_task", predict_type = "response",
-                       range = c(-Inf, Inf), minimize = TRUE)
-    }
-  ),
-  private = list(
-    .score = function(prediction, task, ...) {
-      dt <- task$data(rows = prediction$row_ids,
-                      cols = c("datetime", "height", "night_num", "dens", "vid", "mtr", "mt"))
-      dt$truth    <- prediction$data$truth
-      dt$response <- prediction$data$response
-      calculate_nights_for_prop(add_night_ranks(dt), prop = 0.5,
-                                relative_to_truth = FALSE, height_cutoff = FALSE)
-    }
-  )
-)
-
-#' @keywords internal
-MeasureRegrMigrationNightsNeededLowAlt <- R6::R6Class(
-  "MeasureRegrMigrationNightsNeededLowAlt",
-  inherit = mlr3::MeasureRegr,
-  public  = list(
-    initialize = function() {
-      super$initialize(id = "regr.nightsneededlowalt", packages = character(),
-                       properties = "requires_task", predict_type = "response",
-                       range = c(-Inf, Inf), minimize = TRUE)
-    }
-  ),
-  private = list(
-    .score = function(prediction, task, ...) {
-      dt <- task$data(rows = prediction$row_ids,
-                      cols = c("datetime", "height", "night_num", "dens", "vid", "mtr", "mt"))
-      dt$truth    <- prediction$data$truth
-      dt$response <- prediction$data$response
-      calculate_nights_for_prop(add_night_ranks(dt), prop = 0.5,
-                                relative_to_truth = FALSE, height_cutoff = TRUE)
-    }
-  )
-)
-
-#' @keywords internal
-MeasureRegrMigrationNightsNeededRelToTruth <- R6::R6Class(
-  "MeasureRegrMigrationNightsNeededRelToTruth",
-  inherit = mlr3::MeasureRegr,
-  public  = list(
-    initialize = function() {
-      super$initialize(id = "regr.nightsneededrtt", packages = character(),
-                       properties = "requires_task", predict_type = "response",
-                       range = c(0, Inf), minimize = FALSE)
-    }
-  ),
-  private = list(
-    .score = function(prediction, task, ...) {
-      dt <- task$data(rows = prediction$row_ids,
-                      cols = c("datetime", "height", "night_num", "dens", "vid", "mtr", "mt"))
-      dt$truth    <- prediction$data$truth
-      dt$response <- prediction$data$response
-      calculate_nights_for_prop(add_night_ranks(dt), prop = 0.5,
-                                relative_to_truth = TRUE, height_cutoff = FALSE)
-    }
-  )
-)
-
-#' @keywords internal
-MeasureRegrMigrationNightsNeededLowAltRelToTruth <- R6::R6Class(
-  "MeasureRegrMigrationNightsNeededLowAltRelToTruth",
-  inherit = mlr3::MeasureRegr,
-  public  = list(
-    initialize = function() {
-      super$initialize(id = "regr.nightsneededlowaltrtt", packages = character(),
-                       properties = "requires_task", predict_type = "response",
-                       range = c(0, Inf), minimize = FALSE)
-    }
-  ),
-  private = list(
-    .score = function(prediction, task, ...) {
-      dt <- task$data(rows = prediction$row_ids,
-                      cols = c("datetime", "height", "night_num", "dens", "vid", "mtr", "mt"))
-      dt$truth    <- prediction$data$truth
-      dt$response <- prediction$data$response
-      calculate_nights_for_prop(add_night_ranks(dt), prop = 0.5,
-                                relative_to_truth = TRUE, height_cutoff = TRUE)
-    }
-  )
+# Generate R6 class objects and store in a named list for .onLoad() registration
+.migration_measures <- stats::setNames(
+  lapply(.measure_defs, function(d) {
+    make_migration_measure(d$id, d$range, d$minimize, d$cols, d$fn)
+  }),
+  vapply(.measure_defs, function(d) d$id, character(1))
 )
 

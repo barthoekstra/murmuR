@@ -145,119 +145,124 @@ run_track_processing_pipeline <- function(
   seasons  = c("autumn", "spring"),
   overwrite = FALSE
 ) {
-  all_results <- list()
+  grid <- tidyr::crossing(
+    radar_code = radars,
+    year       = years,
+    season     = seasons
+  )
 
-  for (radar_code in radars) {
-    radar_info <- radars_named[[radar_code]]
-    lon        <- radar_info$lon
-    lat        <- radar_info$lat
-
-    for (year in years) {
-      for (season in seasons) {
-        message(glue::glue("Track processing: {radar_code} {year} {season}"))
-
-        chunk_files <- Sys.glob(murmuR_path(glue::glue(
-          "processed/tracks/chunked/{year}/chunk_{season}_*.RDS"
-        )))
-        if (length(chunk_files) == 0L) {
-          message("  No chunk files found -- skipping")
-          next
-        }
-
-        out_dir <- murmuR_path(glue::glue("processed/tracks/radar_chunks/{radar_code}/{year}"))
-        dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-
-        # Build radar catchment and wedge geometries
-        radar_pt  <- sf::st_sfc(sf::st_point(c(lon, lat)), crs = 4326)
-        radar_buf <- radar_pt |>
-          sf::st_transform(3857) |>
-          sf::st_buffer(radar_dist) |>
-          sf::st_transform(4326)
-
-        wedge_dir <- if (season == "autumn") 40 else 220
-        wedge     <- buffer_wedge(
-          sf::st_as_sf(data.frame(geometry = radar_pt)),
-          radius      = 400000,
-          degree      = wedge_dir,
-          degree_width = 65
-        )
-
-        combined_bbox <- sf::st_bbox(sf::st_union(radar_buf, wedge))
-
-        progressr::with_progress({
-          p <- progressr::progressor(length(chunk_files))
-          chunk_results <- future.apply::future_lapply(chunk_files, function(file) {
-            out_file <- file.path(out_dir, basename(file))
-            if (file.exists(out_file) && !overwrite) { p(); return(out_file) }
-
-            tracks <- readRDS(file)
-            # Bounding-box pre-filter
-            bird_ids <- tracks[
-              x >= combined_bbox["xmin"] & x <= combined_bbox["xmax"] &
-              y >= combined_bbox["ymin"] & y <= combined_bbox["ymax"],
-              unique(bird)
-            ]
-            if (length(bird_ids) == 0L) { p(); return(out_file) }
-
-            t <- tracks[bird %in% bird_ids] |>
-              sf::st_as_sf(coords = c("x", "y"), remove = FALSE, crs = 4326)
-
-            in_radar <- as.vector(sf::st_intersects(t, radar_buf, sparse = FALSE))
-            in_wedge <- as.vector(sf::st_intersects(t, wedge,     sparse = FALSE))
-            t        <- data.table::as.data.table(t)
-            t[, `:=`(radar = in_radar, wedge = in_wedge)]
-            t[, geometry := NULL]
-
-            birds_in_domain <- t[wedge == TRUE | radar == TRUE]
-
-            # Save non-migrating sample (5 random birds per tidx)
-            nomig_file <- sub("\\.RDS$", "_nomig.RDS", out_file)
-            nomig <- birds_in_domain[, .SD[sample(.N, min(.N, 5))], by = tidx]
-            saveRDS(data.table::as.data.table(nomig), nomig_file)
-
-            if (nrow(birds_in_domain) > 0L) {
-              result <- t[bird %in% unique(birds_in_domain$bird)]
-              result <- filter_relevant_tracks(result)
-              saveRDS(result, out_file)
-            }
-            p()
-            out_file
-          }, future.seed = TRUE)
-        })
-
-        # Aggregate chunks into season files
-        for (track_type in c("regular", "nomig")) {
-          suffix   <- if (track_type == "nomig") "_nomig" else ""
-          file_out <- murmuR_path(glue::glue(
-            "processed/tracks/radar_seasons/{radar_code}/{radar_code}_{year}_{season}{suffix}.RDS"
-          ))
-          if (file.exists(file_out) && !overwrite) next
-          dir.create(dirname(file_out), recursive = TRUE, showWarnings = FALSE)
-
-          pattern <- if (track_type == "nomig") "_nomig.RDS" else "\\.RDS$"
-          src_files <- Sys.glob(file.path(out_dir, glue::glue("chunk_{season}_*.RDS")))
-          if (track_type == "nomig") {
-            src_files <- grep("_nomig\\.RDS$", src_files, value = TRUE)
-          } else {
-            src_files <- grep("_nomig\\.RDS$", src_files, invert = TRUE, value = TRUE)
-          }
-          if (length(src_files) == 0L) next
-
-          all_tracks <- data.table::rbindlist(lapply(src_files, readRDS), fill = TRUE)
-
-          if (track_type == "nomig") {
-            all_tracks <- all_tracks[, .SD[sample(.N, min(.N, 50))], by = tidx]
-          }
-
-          saveRDS(all_tracks, file_out)
-        }
-
-        all_results[[glue::glue("{radar_code}_{year}_{season}")]] <- chunk_results
-      }
-    }
-  }
+  all_results <- stats::setNames(
+    purrr::pmap(grid, function(radar_code, year, season) {
+      process_tracks_one(radar_code, year, season, overwrite)
+    }),
+    glue::glue_data(grid, "{radar_code}_{year}_{season}")
+  )
 
   invisible(all_results)
+}
+
+#' Process and aggregate tracks for a single radar/year/season combination
+#'
+#' @keywords internal
+process_tracks_one <- function(radar_code, year, season, overwrite) {
+  radar_info <- radars_named[[radar_code]]
+  lon        <- radar_info$lon
+  lat        <- radar_info$lat
+
+  message(glue::glue("Track processing: {radar_code} {year} {season}"))
+
+  chunk_files <- Sys.glob(murmuR_path(glue::glue(
+    "processed/tracks/chunked/{year}/chunk_{season}_*.RDS"
+  )))
+  if (length(chunk_files) == 0L) {
+    message("  No chunk files found -- skipping")
+    return(NULL)
+  }
+
+  out_dir <- murmuR_path(glue::glue("processed/tracks/radar_chunks/{radar_code}/{year}"))
+  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+
+  # Build radar catchment and wedge geometries
+  radar_pt  <- sf::st_sfc(sf::st_point(c(lon, lat)), crs = 4326)
+  radar_buf <- radar_pt |>
+    sf::st_transform(3857) |>
+    sf::st_buffer(radar_dist) |>
+    sf::st_transform(4326)
+
+  wedge_dir <- if (season == "autumn") 40 else 220
+  wedge     <- buffer_wedge(
+    sf::st_as_sf(data.frame(geometry = radar_pt)),
+    radius      = 400000,
+    degree      = wedge_dir,
+    degree_width = 65
+  )
+
+  combined_bbox <- sf::st_bbox(sf::st_union(radar_buf, wedge))
+
+  progressr::with_progress({
+    p <- progressr::progressor(length(chunk_files))
+    chunk_results <- future.apply::future_lapply(chunk_files, function(file) {
+      out_file <- file.path(out_dir, basename(file))
+      if (file.exists(out_file) && !overwrite) { p(); return(out_file) }
+
+      tracks <- readRDS(file)
+      bird_ids <- tracks[
+        x >= combined_bbox["xmin"] & x <= combined_bbox["xmax"] &
+        y >= combined_bbox["ymin"] & y <= combined_bbox["ymax"],
+        unique(bird)
+      ]
+      if (length(bird_ids) == 0L) { p(); return(out_file) }
+
+      t <- tracks[bird %in% bird_ids] |>
+        sf::st_as_sf(coords = c("x", "y"), remove = FALSE, crs = 4326)
+
+      in_radar <- as.vector(sf::st_intersects(t, radar_buf, sparse = FALSE))
+      in_wedge <- as.vector(sf::st_intersects(t, wedge,     sparse = FALSE))
+      t        <- data.table::as.data.table(t)
+      t[, `:=`(radar = in_radar, wedge = in_wedge)]
+      t[, geometry := NULL]
+
+      birds_in_domain <- t[wedge == TRUE | radar == TRUE]
+
+      nomig_file <- sub("\\.RDS$", "_nomig.RDS", out_file)
+      nomig <- birds_in_domain[, .SD[sample(.N, min(.N, 5))], by = tidx]
+      saveRDS(data.table::as.data.table(nomig), nomig_file)
+
+      if (nrow(birds_in_domain) > 0L) {
+        result <- t[bird %in% unique(birds_in_domain$bird)]
+        result <- filter_relevant_tracks(result)
+        saveRDS(result, out_file)
+      }
+      p()
+      out_file
+    }, future.seed = TRUE)
+  })
+
+  # Aggregate chunks into season files
+  for (track_type in c("regular", "nomig")) {
+    track_suffix <- if (track_type == "nomig") "_nomig" else ""
+    file_out     <- murmuR_path(glue::glue(
+      "processed/tracks/radar_seasons/{radar_code}/{radar_code}_{year}_{season}{track_suffix}.RDS"
+    ))
+    if (file.exists(file_out) && !overwrite) next
+    dir.create(dirname(file_out), recursive = TRUE, showWarnings = FALSE)
+
+    src_files <- Sys.glob(file.path(out_dir, glue::glue("chunk_{season}_*.RDS")))
+    if (track_type == "nomig") {
+      src_files <- grep("_nomig\\.RDS$", src_files, value = TRUE)
+    } else {
+      src_files <- grep("_nomig\\.RDS$", src_files, invert = TRUE, value = TRUE)
+    }
+    if (length(src_files) == 0L) next
+
+    all_tracks <- data.table::rbindlist(lapply(src_files, readRDS), fill = TRUE)
+    if (track_type == "nomig") {
+      all_tracks <- all_tracks[, .SD[sample(.N, min(.N, 50))], by = tidx]
+    }
+    saveRDS(all_tracks, file_out)
+  }
+
+  chunk_results
 }
 
 #' Run the ECMWF preprocessing pipeline
@@ -292,44 +297,34 @@ run_ecmwf_preprocessing <- function(
     std   = std_window
   )
 
-  # Build flat list of all independent (season x year x func x window) jobs.
-  # Each job loads its own data so workers share nothing -- fully embarrassingly
-  # parallel with no nested-future issues.
-  jobs <- list()
-  for (season in seasons) {
+  # Build flat grid of all independent (season x year x func x window) jobs.
+  job_grid <- tidyr::crossing(
+    season = seasons,
+    year   = years,
+    func   = funcs,
+    window = windows
+  )
+
+  jobs <- purrr::pmap(job_grid, function(season, year, func, window) {
     mons          <- months_seasons[[season]]
     mons_expanded <- c(min(mons) - 1L, mons)
-    for (year in years) {
-      sl_files <- murmuR_path(glue::glue(
-        "ecmwf-era5-singlelevels/{year}/{year}{sprintf('%02d', mons_expanded)}.nc"
-      ))
-      sl_files <- sl_files[file.exists(sl_files)]
-      if (length(sl_files) == 0L) {
-        message(glue::glue("ECMWF preprocessing: {year} {season} -- no SL files, skipping"))
-        next
-      }
-      for (func in funcs) {
-        for (window in windows) {
-          # Use the first season month as a completion sentinel: if its output
-          # file exists the job was already run (months with no data are not
-          # saved, so checking all() would always fail for partial datasets).
-          first_out <- murmuR_path(glue::glue(
-            "processed/ecmwf-era5-singlelevels/ecmwf-era5-singlelevels-{func}",
-            "/{year}/{year}{sprintf('%02d', min(mons))}_{window}hrs.RDS"
-          ))
-          if (file.exists(first_out) && !overwrite) next
-          jobs <- c(jobs, list(list(
-            season    = season,
-            year      = year,
-            func      = func,
-            window    = window,
-            mons      = mons,
-            sl_files  = sl_files
-          )))
-        }
-      }
+    sl_files <- murmuR_path(glue::glue(
+      "ecmwf-era5-singlelevels/{year}/{year}{sprintf('%02d', mons_expanded)}.nc"
+    ))
+    sl_files <- sl_files[file.exists(sl_files)]
+    if (length(sl_files) == 0L) {
+      message(glue::glue("ECMWF preprocessing: {year} {season} -- no SL files, skipping"))
+      return(NULL)
     }
-  }
+    first_out <- murmuR_path(glue::glue(
+      "processed/ecmwf-era5-singlelevels/ecmwf-era5-singlelevels-{func}",
+      "/{year}/{year}{sprintf('%02d', min(mons))}_{window}hrs.RDS"
+    ))
+    if (file.exists(first_out) && !overwrite) return(NULL)
+    list(season = season, year = year, func = func, window = window,
+         mons = mons, sl_files = sl_files)
+  })
+  jobs <- purrr::compact(jobs)
 
   if (length(jobs) == 0L) return(invisible(list()))
 
@@ -470,125 +465,153 @@ run_annotation_pipeline <- function(
   annotation_types <- c("sl_windowed", "sl_instant", "pl_instant", "sl_lsm", "rdr", "phenol")
   track_types      <- c("regular", "nomig")
 
-  for (annotation_type in annotation_types) {
-    for (track_type in track_types) {
-      for (radar in radars) {
-        for (year in years) {
-          for (season in seasons) {
-            for (month in months_seasons[[season]]) {
-              suffix       <- if (track_type == "nomig") "_nomig" else ""
-              base_path    <- murmuR_path(glue::glue("processed/tracks/radar_annotated/{radar}"))
-              file_out     <- file.path(base_path, glue::glue(
-                "{radar}_{year}_{season}_{month}_{annotation_type}{suffix}.RDS"
-              ))
-              if (file.exists(file_out)) next
-              dir.create(base_path, recursive = TRUE, showWarnings = FALSE)
+  # Build a flat grid of all (annotation_type x track_type x radar x year x
+  # season x month) combinations, then annotate each and aggregate per season.
+  month_grid <- tidyr::crossing(
+    annotation_type = annotation_types,
+    track_type      = track_types,
+    radar           = radars,
+    year            = years,
+    season          = seasons
+  )
+  month_grid$month <- purrr::map(month_grid$season, function(s) months_seasons[[s]])
+  month_grid <- tidyr::unnest(month_grid, month)
 
-              message(glue::glue(
-                "Annotating [{annotation_type}] {track_type}: {radar} {year} {season} {month}"
-              ))
+  # Annotate each month-level combination
+  purrr::pwalk(month_grid, function(annotation_type, track_type, radar, year, season, month) {
+    annotate_one(annotation_type, track_type, radar, year, season, month, windows, funcs)
+  })
 
-              tryCatch({
-                if (!annotation_type %in% c("rdr", "phenol")) {
-                  input_file <- murmuR_path(glue::glue(
-                    "processed/tracks/radar_seasons/{radar}/{radar}_{year}_{season}{suffix}.RDS"
-                  ))
-                  tracks <- readRDS(input_file)
+  # Build season-level aggregation grid (unique combinations without month)
+  season_grid <- tidyr::crossing(
+    annotation_type = annotation_types,
+    track_type      = track_types,
+    radar           = radars,
+    year            = years,
+    season          = seasons
+  )
 
-                  # Annotate datetimes
-                  startmonth <- min(months_seasons[[season]])
-                  endmonth   <- max(months_seasons[[season]])
-                  dts        <- seq.POSIXt(
-                    from = as.POSIXct(glue::glue("{year}-{startmonth}-01"), tz = "UTC"),
-                    to   = as.POSIXct(glue::glue("{year}-{endmonth + 1}-01"), tz = "UTC") -
-                             lubridate::hours(1),
-                    by   = "1 hour"
-                  )
-                  datetime_map <- data.table::data.table(tidx = seq_along(dts), datetime = dts)
-                  data.table::setkey(datetime_map, tidx)
-                  tracks <- merge(tracks, datetime_map, by = "tidx", all.x = TRUE)
-                }
+  purrr::pwalk(season_grid, function(annotation_type, track_type, radar, year, season) {
+    aggregate_annotation_season(annotation_type, track_type, radar, year, season)
+  })
 
-                # Filter tracks to the relevant month for per-month annotations.
-                # sl_windowed already filters internally, but sl_instant,
-                # pl_instant, and sl_lsm would otherwise annotate the full
-                # season's tracks against one month's ERA5 data, producing
-                # duplicates when months are aggregated into season files.
-                tracks_month <- if (!annotation_type %in% c("sl_windowed", "rdr", "phenol")) {
-                  tracks[lubridate::month(datetime) == month]
-                } else {
-                  tracks
-                }
+  invisible(NULL)
+}
 
-                # Helper: strip sf geometry and non-annotation columns from
-                # annotate_ecmwf_inst output (which returns a full sf object).
-                # Keep only tidx, bird, and inst_* columns to match ibm-ml format.
-                strip_inst <- function(ann) {
-                  dt <- data.table::as.data.table(ann)
-                  keep <- c("tidx", "bird", grep("^inst_", names(dt), value = TRUE))
-                  dt[, ..keep]
-                }
+#' Annotate a single month-level combination
+#'
+#' @keywords internal
+annotate_one <- function(annotation_type, track_type, radar, year, season, month,
+                         windows, funcs) {
+  track_suffix <- if (track_type == "nomig") "_nomig" else ""
+  base_path    <- murmuR_path(glue::glue("processed/tracks/radar_annotated/{radar}"))
+  file_out     <- file.path(base_path, glue::glue(
+    "{radar}_{year}_{season}_{month}_{annotation_type}{track_suffix}.RDS"
+  ))
+  if (file.exists(file_out)) return(invisible(NULL))
+  dir.create(base_path, recursive = TRUE, showWarnings = FALSE)
 
-                switch(
-                  annotation_type,
-                  "sl_windowed" = saveRDS(
-                    annotate_ecmwf_windowed(tracks_month, year, month, windows, funcs),
-                    file_out
-                  ),
-                  "sl_instant"  = saveRDS(
-                    strip_inst(annotate_ecmwf_inst(tracks_month,
-                      era5_files = Sys.glob(murmuR_path(glue::glue(
-                        "ecmwf-era5-singlelevels/{year}/{year}{sprintf('%02d', month)}.nc"
-                      ))))),
-                    file_out
-                  ),
-                  "pl_instant"  = saveRDS(
-                    strip_inst(annotate_ecmwf_inst(tracks_month,
-                      era5_files = Sys.glob(murmuR_path(glue::glue(
-                        "ecmwf-era5-pressurelevels/{year}/{year}{sprintf('%02d', month)}*.nc"
-                      ))))),
-                    file_out
-                  ),
-                  "sl_lsm"      = saveRDS(annotate_lsm(tracks_month, year, month), file_out),
-                  "rdr"         = saveRDS(annotate_radar_vpts(radar, year, month), file_out),
-                  "phenol"      = saveRDS(annotate_phenology(radar, year, month), file_out)
-                )
-              }, error = function(e) {
-                message(glue::glue("ERROR: {e$message}"))
-              })
-            }
+  message(glue::glue(
+    "Annotating [{annotation_type}] {track_type}: {radar} {year} {season} {month}"
+  ))
 
-            # Aggregate months -> season
-            season_out <- murmuR_path(glue::glue(
-              "processed/tracks/radar_annotated_seasons/{radar}",
-              "/{radar}_{year}_{season}_{annotation_type}{suffix}.RDS"
-            ))
-            if (file.exists(season_out)) next
-            suffix2 <- if (track_type == "nomig") "_nomig" else ""
-            month_files <- Sys.glob(murmuR_path(glue::glue(
-              "processed/tracks/radar_annotated/{radar}",
-              "/{radar}_{year}_{season}_*_{annotation_type}{suffix2}.RDS"
-            )))
-            if (length(month_files) == 0L) next
+  tryCatch({
+    if (!annotation_type %in% c("rdr", "phenol")) {
+      input_file <- murmuR_path(glue::glue(
+        "processed/tracks/radar_seasons/{radar}/{radar}_{year}_{season}{track_suffix}.RDS"
+      ))
+      tracks <- readRDS(input_file)
 
-            annotations <- data.table::rbindlist(lapply(month_files, readRDS))
-            if (nrow(annotations) == 0L) next
-
-            if (annotation_type %in% c("sl_windowed", "sl_instant", "pl_instant", "sl_lsm")) {
-              data.table::setkeyv(annotations, c("tidx", "bird"))
-            } else if (annotation_type == "phenol") {
-              data.table::setkeyv(annotations, "tidx")
-            } else {
-              annotations <- data.table::as.data.table(annotations)
-              data.table::setkeyv(annotations, "datetime")
-            }
-            dir.create(dirname(season_out), recursive = TRUE, showWarnings = FALSE)
-            saveRDS(annotations, season_out)
-          }
-        }
-      }
+      startmonth <- min(months_seasons[[season]])
+      endmonth   <- max(months_seasons[[season]])
+      dts        <- seq.POSIXt(
+        from = as.POSIXct(glue::glue("{year}-{startmonth}-01"), tz = "UTC"),
+        to   = as.POSIXct(glue::glue("{year}-{endmonth + 1}-01"), tz = "UTC") -
+                 lubridate::hours(1),
+        by   = "1 hour"
+      )
+      datetime_map <- data.table::data.table(tidx = seq_along(dts), datetime = dts)
+      data.table::setkey(datetime_map, tidx)
+      tracks <- merge(tracks, datetime_map, by = "tidx", all.x = TRUE)
     }
+
+    # Filter tracks to the relevant month for per-month annotations.
+    # sl_windowed already filters internally, but sl_instant, pl_instant, and
+    # sl_lsm would otherwise annotate the full season's tracks against one
+    # month's ERA5 data, producing duplicates when months are aggregated.
+    tracks_month <- if (!annotation_type %in% c("sl_windowed", "rdr", "phenol")) {
+      tracks[lubridate::month(datetime) == month]
+    } else {
+      tracks
+    }
+
+    strip_inst <- function(ann) {
+      dt <- data.table::as.data.table(ann)
+      keep <- c("tidx", "bird", grep("^inst_", names(dt), value = TRUE))
+      dt[, ..keep]
+    }
+
+    switch(
+      annotation_type,
+      "sl_windowed" = saveRDS(
+        annotate_ecmwf_windowed(tracks_month, year, month, windows, funcs),
+        file_out
+      ),
+      "sl_instant"  = saveRDS(
+        strip_inst(annotate_ecmwf_inst(tracks_month,
+          era5_files = Sys.glob(murmuR_path(glue::glue(
+            "ecmwf-era5-singlelevels/{year}/{year}{sprintf('%02d', month)}.nc"
+          ))))),
+        file_out
+      ),
+      "pl_instant"  = saveRDS(
+        strip_inst(annotate_ecmwf_inst(tracks_month,
+          era5_files = Sys.glob(murmuR_path(glue::glue(
+            "ecmwf-era5-pressurelevels/{year}/{year}{sprintf('%02d', month)}*.nc"
+          ))))),
+        file_out
+      ),
+      "sl_lsm"      = saveRDS(annotate_lsm(tracks_month, year, month), file_out),
+      "rdr"         = saveRDS(annotate_radar_vpts(radar, year, month), file_out),
+      "phenol"      = saveRDS(annotate_phenology(radar, year, month), file_out)
+    )
+  }, error = function(e) {
+    message(glue::glue("ERROR: {e$message}"))
+  })
+
+  invisible(NULL)
+}
+
+#' Aggregate per-month annotation files into a season-level RDS
+#'
+#' @keywords internal
+aggregate_annotation_season <- function(annotation_type, track_type, radar, year, season) {
+  track_suffix <- if (track_type == "nomig") "_nomig" else ""
+  season_out   <- murmuR_path(glue::glue(
+    "processed/tracks/radar_annotated_seasons/{radar}",
+    "/{radar}_{year}_{season}_{annotation_type}{track_suffix}.RDS"
+  ))
+  if (file.exists(season_out)) return(invisible(NULL))
+
+  month_files <- Sys.glob(murmuR_path(glue::glue(
+    "processed/tracks/radar_annotated/{radar}",
+    "/{radar}_{year}_{season}_*_{annotation_type}{track_suffix}.RDS"
+  )))
+  if (length(month_files) == 0L) return(invisible(NULL))
+
+  annotations <- data.table::rbindlist(lapply(month_files, readRDS))
+  if (nrow(annotations) == 0L) return(invisible(NULL))
+
+  if (annotation_type %in% c("sl_windowed", "sl_instant", "pl_instant", "sl_lsm")) {
+    data.table::setkeyv(annotations, c("tidx", "bird"))
+  } else if (annotation_type == "phenol") {
+    data.table::setkeyv(annotations, "tidx")
+  } else {
+    annotations <- data.table::as.data.table(annotations)
+    data.table::setkeyv(annotations, "datetime")
   }
+  dir.create(dirname(season_out), recursive = TRUE, showWarnings = FALSE)
+  saveRDS(annotations, season_out)
 
   invisible(NULL)
 }
@@ -646,141 +669,151 @@ run_model_data_pipeline <- function(
   message(glue::glue(
     "Model data pipeline: {workers} worker(s), batch_size = {batch_size}"
   ))
-  for (radar in radars) {
-    for (year in years) {
-      for (season in seasons) {
-        # Determine which use_sims variants still need output files
-        sims_todo <- vapply(use_sims, function(usesims) {
-          file_out <- murmuR_path(glue::glue(
-            "processed/model_data/{radar}/{radar}_{year}_{season}.parquet"
-          ))
-          if (!usesims) {
-            file_out <- stringr::str_replace(file_out, "\\.parquet$", "_nosims.parquet")
-          }
-          !file.exists(file_out)
-        }, logical(1))
 
-        if (!any(sims_todo)) next
+  grid <- tidyr::crossing(
+    radar  = radars,
+    year   = years,
+    season = seasons
+  )
 
-        message(glue::glue("Loading data: {radar} {year} {season}"))
+  purrr::pwalk(grid, function(radar, year, season) {
+    process_model_data_combo(
+      radar, year, season, use_sims, quickrun, workers, batch_size
+    )
+  })
 
-        # Load shared data once per radar/year/season
-        birds  <- simulated_birds(radar, year, season)
-        phenol <- load_phenology(radar, year, season)
+  invisible(NULL)
+}
 
-        cond_mig       <- load_instantaneous_conditions(radar, year, season)
-        cond_nomig     <- load_instantaneous_conditions(radar, year, season, nomig = TRUE)
-        cond_stp_mig   <- load_stopover_conditions(radar, year, season)
-        cond_stp_nomig <- load_stopover_conditions(radar, year, season, nomig = TRUE)
-
-        # Load and prepare vpts data, then free the raw vpts object
-        vpts_orig <- load_radar_vpts(radar, year, season)
-        vpi       <- bioRad::integrate_profile(vpts_orig) |>
-          as.data.frame() |>
-          dplyr::select(datetime, mtr, mt, vid) |>
-          data.table::as.data.table()
-        data.table::setkey(vpi, datetime)
-
-        vpts_dt <- vpts_orig |>
-          as.data.frame() |>
-          dplyr::select(datetime, height, dens) |>
-          dplyr::mutate(year = lubridate::year(datetime)) |>
-          data.table::as.data.table()
-        data.table::setkey(vpts_dt, datetime, height)
-        rm(vpts_orig)
-
-        # Interpolate radar data once (same for all use_sims variants)
-        cond_radar <- load_radar_annotations(radar, year, season)
-        cond_radar <- interpolate_radar_to_5min(cond_radar)
-        data.table::setkeyv(cond_radar, c("datetime", "height"))
-
-        unique_tidx <- unique(birds$tidx)
-
-        for (usesims in use_sims[sims_todo]) {
-          file_out <- murmuR_path(glue::glue(
-            "processed/model_data/{radar}/{radar}_{year}_{season}.parquet"
-          ))
-          if (!usesims) {
-            file_out <- stringr::str_replace(file_out, "\\.parquet$", "_nosims.parquet")
-          }
-
-          message(glue::glue("Model data: {radar} {year} {season} sims={usesims}"))
-
-          # Process time steps in batches to limit peak memory.
-          # Each batch dispatches to workers, then results are collected and
-          # intermediate state is freed before the next batch.
-          bs <- min(batch_size, length(unique_tidx))
-          batches <- split(unique_tidx, ceiling(seq_along(unique_tidx) / bs))
-          n_batches <- length(batches)
-          result_parts <- vector("list", n_batches)
-
-          message(glue::glue(
-            "  {length(unique_tidx)} time steps in {n_batches} batch(es)"
-          ))
-
-          # Use future.chunk.size to bundle iterations per worker, so globals
-          # are serialized once per chunk rather than once per tidx value.
-          chunk_sz <- if (workers > 1L) max(1L, ceiling(bs / workers)) else NULL
-
-          progressr::with_progress({
-            p <- progressr::progressor(length(unique_tidx))
-            for (b_idx in seq_len(n_batches)) {
-              batch <- batches[[b_idx]]
-              result_parts[[b_idx]] <- future.apply::future_lapply(
-                batch,
-                function(tidx_val) {
-                  out <- process_tidx(
-                    tidx_val,
-                    birds                             = birds,
-                    conditions_migrating              = cond_mig,
-                    conditions_non_migrating          = cond_nomig,
-                    conditions_stopover_migrating     = cond_stp_mig,
-                    conditions_stopover_non_migrating = cond_stp_nomig,
-                    sims = usesims
-                  )
-                  p()
-                  out
-                },
-                future.seed = TRUE,
-                future.chunk.size = chunk_sz
-              )
-              if (b_idx < n_batches) gc()
-            }
-          })
-
-          result_dt <- data.table::rbindlist(
-            unlist(result_parts, recursive = FALSE), fill = TRUE
-          )
-          rm(result_parts)
-          data.table::setorder(result_dt, tidx)
-          result_dt <- merge(phenol, result_dt)
-          result_dt <- interpolate_to_5min(result_dt)
-          data.table::setkey(result_dt, datetime)
-          result_dt <- add_day_night_numbering(result_dt)
-
-          merged     <- vpts_dt[vpi, on = "datetime"]
-          merged     <- merged[cond_radar, on = c("datetime", "height")]
-          final_data <- merged[result_dt, on = "datetime"]
-          rm(merged, result_dt)
-
-          night_metrics <- calculate_night_metrics(final_data)
-          final_data    <- final_data[night_metrics, on = "datetime"]
-          rm(night_metrics)
-          final_data[, i.interpolated := NULL]
-
-          dir.create(dirname(file_out), recursive = TRUE, showWarnings = FALSE)
-          write_model_data(final_data, file_out, quickrun = quickrun)
-          rm(final_data)
-          gc()
-        }
-
-        # Free all shared data before moving to next year/season
-        rm(birds, phenol, cond_mig, cond_nomig, cond_stp_mig, cond_stp_nomig,
-           cond_radar, vpi, vpts_dt, unique_tidx)
-        gc()
-      }
+#' Process model data for a single radar/year/season combination
+#'
+#' @keywords internal
+process_model_data_combo <- function(radar, year, season, use_sims, quickrun,
+                                     workers, batch_size) {
+  # Determine which use_sims variants still need output files
+  sims_todo <- vapply(use_sims, function(usesims) {
+    file_out <- murmuR_path(glue::glue(
+      "processed/model_data/{radar}/{radar}_{year}_{season}.parquet"
+    ))
+    if (!usesims) {
+      file_out <- stringr::str_replace(file_out, "\\.parquet$", "_nosims.parquet")
     }
+    !file.exists(file_out)
+  }, logical(1))
+
+  if (!any(sims_todo)) return(invisible(NULL))
+
+  message(glue::glue("Loading data: {radar} {year} {season}"))
+
+  # Load shared data once per radar/year/season
+  birds  <- simulated_birds(radar, year, season)
+  phenol <- load_phenology(radar, year, season)
+
+  cond_mig       <- load_instantaneous_conditions(radar, year, season)
+  cond_nomig     <- load_instantaneous_conditions(radar, year, season, nomig = TRUE)
+  cond_stp_mig   <- load_stopover_conditions(radar, year, season)
+  cond_stp_nomig <- load_stopover_conditions(radar, year, season, nomig = TRUE)
+
+  # Load and prepare vpts data, then free the raw vpts object
+  vpts_orig <- load_radar_vpts(radar, year, season)
+  vpi       <- bioRad::integrate_profile(vpts_orig) |>
+    as.data.frame() |>
+    dplyr::select(datetime, mtr, mt, vid) |>
+    data.table::as.data.table()
+  data.table::setkey(vpi, datetime)
+
+  vpts_dt <- vpts_orig |>
+    as.data.frame() |>
+    dplyr::select(datetime, height, dens) |>
+    dplyr::mutate(year = lubridate::year(datetime)) |>
+    data.table::as.data.table()
+  data.table::setkey(vpts_dt, datetime, height)
+  rm(vpts_orig)
+
+  # Interpolate radar data once (same for all use_sims variants)
+  cond_radar <- load_radar_annotations(radar, year, season)
+  cond_radar <- interpolate_radar_to_5min(cond_radar)
+  data.table::setkeyv(cond_radar, c("datetime", "height"))
+
+  unique_tidx <- unique(birds$tidx)
+
+  for (usesims in use_sims[sims_todo]) {
+    file_out <- murmuR_path(glue::glue(
+      "processed/model_data/{radar}/{radar}_{year}_{season}.parquet"
+    ))
+    if (!usesims) {
+      file_out <- stringr::str_replace(file_out, "\\.parquet$", "_nosims.parquet")
+    }
+
+    message(glue::glue("Model data: {radar} {year} {season} sims={usesims}"))
+
+    bs <- min(batch_size, length(unique_tidx))
+    batches <- split(unique_tidx, ceiling(seq_along(unique_tidx) / bs))
+    n_batches <- length(batches)
+    result_parts <- vector("list", n_batches)
+
+    message(glue::glue(
+      "  {length(unique_tidx)} time steps in {n_batches} batch(es)"
+    ))
+
+    chunk_sz <- if (workers > 1L) max(1L, ceiling(bs / workers)) else NULL
+
+    progressr::with_progress({
+      p <- progressr::progressor(length(unique_tidx))
+      for (b_idx in seq_len(n_batches)) {
+        batch <- batches[[b_idx]]
+        result_parts[[b_idx]] <- future.apply::future_lapply(
+          batch,
+          function(tidx_val) {
+            out <- process_tidx(
+              tidx_val,
+              birds                             = birds,
+              conditions_migrating              = cond_mig,
+              conditions_non_migrating          = cond_nomig,
+              conditions_stopover_migrating     = cond_stp_mig,
+              conditions_stopover_non_migrating = cond_stp_nomig,
+              sims = usesims
+            )
+            p()
+            out
+          },
+          future.seed = TRUE,
+          future.chunk.size = chunk_sz
+        )
+        if (b_idx < n_batches) gc()
+      }
+    })
+
+    result_dt <- data.table::rbindlist(
+      unlist(result_parts, recursive = FALSE), fill = TRUE
+    )
+    rm(result_parts)
+    data.table::setorder(result_dt, tidx)
+    result_dt <- merge(phenol, result_dt)
+    result_dt <- interpolate_to_5min(result_dt)
+    data.table::setkey(result_dt, datetime)
+    result_dt <- add_day_night_numbering(result_dt)
+
+    merged     <- vpts_dt[vpi, on = "datetime"]
+    merged     <- merged[cond_radar, on = c("datetime", "height")]
+    final_data <- merged[result_dt, on = "datetime"]
+    rm(merged, result_dt)
+
+    night_metrics <- calculate_night_metrics(final_data)
+    final_data    <- final_data[night_metrics, on = "datetime"]
+    rm(night_metrics)
+    final_data[, i.interpolated := NULL]
+
+    dir.create(dirname(file_out), recursive = TRUE, showWarnings = FALSE)
+    write_model_data(final_data, file_out, quickrun = quickrun)
+    rm(final_data)
+    gc()
   }
+
+  # Free all shared data
+  rm(birds, phenol, cond_mig, cond_nomig, cond_stp_mig, cond_stp_nomig,
+     cond_radar, vpi, vpts_dt, unique_tidx)
+  gc()
 
   invisible(NULL)
 }

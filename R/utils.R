@@ -89,32 +89,16 @@ is_dominated <- function(mat) {
     stop("Unknown metric direction for: ", paste(unknown, collapse = ", "))
   }
 
-  n <- nrow(mat)
-  dominated <- logical(n)
+  # Normalize so that "higher is always better" for all columns
+  mat_norm <- mat
+  mat_norm[, minimize] <- -mat_norm[, minimize, drop = FALSE]
 
-  for (i in seq_len(n)) {
-    for (j in seq_len(n)) {
-      if (i != j) {
-        better_equal  <- logical(ncol(mat))
-        strictly_better <- logical(ncol(mat))
-
-        for (k in seq_len(ncol(mat))) {
-          if (maximize[k]) {
-            better_equal[k]    <- mat[j, k] >= mat[i, k]
-            strictly_better[k] <- mat[j, k] >  mat[i, k]
-          } else {
-            better_equal[k]    <- mat[j, k] <= mat[i, k]
-            strictly_better[k] <- mat[j, k] <  mat[i, k]
-          }
-        }
-
-        if (all(better_equal) && any(strictly_better)) {
-          dominated[i] <- TRUE
-          break
-        }
-      }
-    }
-  }
-
-  return(dominated)
+  n <- nrow(mat_norm)
+  vapply(seq_len(n), function(i) {
+    others <- mat_norm[-i, , drop = FALSE]
+    # For each other row j: check if j >= i in all cols AND j > i in at least one
+    ge_mat <- t(others) >= mat_norm[i, ]
+    gt_mat <- t(others) >  mat_norm[i, ]
+    any(colSums(ge_mat) == ncol(mat_norm) & colSums(gt_mat) >= 1L)
+  }, logical(1L))
 }

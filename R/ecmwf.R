@@ -14,19 +14,16 @@
 #' @export
 generate_ecmwf_requests <- function(years, months, area = simulation_area) {
   grid <- expand.grid(year = years, month = unlist(months))
-  pl_requests      <- suppressWarnings(
-    mapply(generate_pl_request,          grid$year, grid$month,
-           MoreArgs = list(area = area), SIMPLIFY = FALSE)
+  request_fns <- list(
+    pl     = generate_pl_request,
+    pl_hum = generate_pl_request_humidity,
+    sl     = generate_sl_request
   )
-  pl_hum_requests  <- suppressWarnings(
-    mapply(generate_pl_request_humidity, grid$year, grid$month,
-           MoreArgs = list(area = area), SIMPLIFY = FALSE)
-  )
-  sl_requests      <- suppressWarnings(
-    mapply(generate_sl_request,          grid$year, grid$month,
-           MoreArgs = list(area = area), SIMPLIFY = FALSE)
-  )
-  c(pl_requests, pl_hum_requests, sl_requests)
+  all_requests <- purrr::map(request_fns, function(fn) {
+    suppressWarnings(mapply(fn, grid$year, grid$month,
+                            MoreArgs = list(area = area), SIMPLIFY = FALSE))
+  })
+  do.call(c, all_requests)
 }
 
 #' Execute ECMWF data requests via ecmwfr
