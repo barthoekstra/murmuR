@@ -24,7 +24,7 @@ do_init_model_benchmark <- function(radar, season, sampling,
     "sampling={sampling}, learner={learner$id}"
   ))
 
-  file_out <- auguR_path(glue::glue(
+  file_out <- murmuR_path(glue::glue(
     "models/benchmarks/bmr_allmodels_{radar}_{season}_{sampling}_{learner$id}.RDS"
   ))
 
@@ -88,7 +88,7 @@ do_hpo <- function(radar, season, sampling, test = FALSE, rep = 1L,
   num_threads <- parallel::detectCores() - 1L
   suffix      <- if (test) "test" else paste0("rep", rep)
 
-  file_out <- auguR_path(glue::glue(
+  file_out <- murmuR_path(glue::glue(
     "models/hpo/fs_twdie_{radar}_{season}_{sampling}_{suffix}.RDS"
   ))
   if (file.exists(file_out)) {
@@ -99,7 +99,7 @@ do_hpo <- function(radar, season, sampling, test = FALSE, rep = 1L,
 
   task <- create_task(radar, season, sampling, dataset = dataset)
 
-  sel_file <- auguR_path(glue::glue(
+  sel_file <- murmuR_path(glue::glue(
     "models/hpo/fs_selected_top_features_{radar}_{season}_{sampling}.RDS"
   ))
   task$select(readRDS(sel_file))
@@ -188,7 +188,7 @@ do_hpo_mbo <- function(radar, season, sampling, metric,
     "sampling={sampling}, metric={metric}, cores={num_threads}"
   ))
 
-  file_out <- auguR_path(glue::glue(
+  file_out <- murmuR_path(glue::glue(
     "models/hpo_mbo/fs_twdie_{radar}_{season}_{sampling}_{metric}_tuning_archives.RDS"
   ))
   if (file.exists(file_out)) {
@@ -198,7 +198,7 @@ do_hpo_mbo <- function(radar, season, sampling, metric,
   dir.create(dirname(file_out), recursive = TRUE, showWarnings = FALSE)
 
   task <- create_task(radar, season, sampling, dataset = dataset)
-  task$select(readRDS(auguR_path(glue::glue(
+  task$select(readRDS(murmuR_path(glue::glue(
     "models/hpo/fs_selected_top_features_{radar}_{season}_{sampling}.RDS"
   ))))
   if (!"height" %in% task$feature_names) stop("'height' missing from features")
@@ -276,7 +276,7 @@ do_hpo_mbo <- function(radar, season, sampling, metric,
 #' @export
 do_fs <- function(learner, radar, season, sampling, test = FALSE,
                   dataset = "hourly") {
-  file_out <- auguR_path(glue::glue(
+  file_out <- murmuR_path(glue::glue(
     "models/feature_selection/fs_{learner$id}_{radar}_{season}_{sampling}.RDS"
   ))
   if (file.exists(file_out)) {

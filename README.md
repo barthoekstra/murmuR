@@ -1,17 +1,15 @@
-# auguR
+# murmuR
 
 **Simulation-Informed Forecasting of Bird Migration**
 
 <!-- badges: start -->
 <!-- badges: end -->
 
-> *In ancient Rome, [augures](https://en.wikipedia.org/wiki/Augury) were priests who interpreted the will of the gods by studying the flight patterns of birds. This package follows in that tradition -- simulating bird flight to forecast migration peaks.*
-
-`auguR` is an R package that combines a physics-aware **individual-based model (IBM)** of nocturnal bird migration with **gradient-boosted tree machine learning** (LightGBM) to forecast altitude-resolved bird densities at weather radar stations. By using simulated migration tracks to dynamically sample environmental conditions along biologically plausible routes, the hybrid framework improves forecasts of rare peak migration events compared to conventional fixed-location sampling -- the events that matter most for conservation interventions such as wind turbine curtailment, lights-out campaigns, and aviation safety.
+`murmuR` is an R package that combines a physics-aware **individual-based model (IBM)** of nocturnal bird migration with **gradient-boosted tree machine learning** (LightGBM) to forecast altitude-resolved bird densities at weather radar stations. By using simulated migration tracks to dynamically sample environmental conditions along biologically plausible routes, the hybrid framework improves forecasts of rare peak migration events compared to conventional fixed-location sampling -- the events that matter most for conservation interventions such as wind turbine curtailment, lights-out campaigns, and aviation safety.
 
 ## Overview
 
-Nocturnal bird migration is highly pulsed: a handful of peak nights account for a large share of seasonal movement. Accurately predicting these peaks is critical for dynamic aeroconservation, yet challenging with standard data-driven approaches. `auguR` addresses this by:
+Nocturnal bird migration is highly pulsed: a handful of peak nights account for a large share of seasonal movement. Accurately predicting these peaks is critical for dynamic aeroconservation, yet challenging with standard data-driven approaches. `murmuR` addresses this by:
 
 1. **Simulating migration trajectories** -- An IBM generates plausible nocturnal flight tracks under dynamic wind conditions across Europe, distinguishing stopover and en-route phases.
 2. **Dynamically sampling environmental conditions** -- Simulated tracks define *where* and *when* to extract weather data (ERA5 reanalysis), producing biologically informed predictors that reflect conditions migrants actually experience.
@@ -63,11 +61,11 @@ install.packages("duckdb", repos = sprintf(
 ))
 ```
 
-### Install auguR
+### Install murmuR
 
 ```r
 # install.packages("remotes")
-remotes::install_github("barthoekstra/auguR")
+remotes::install_github("barthoekstra/murmuR")
 ```
 
 ### System requirements
@@ -78,10 +76,10 @@ remotes::install_github("barthoekstra/auguR")
 ## Quick start
 
 ```r
-library(auguR)
+library(murmuR)
 
 # Set the path to your data directory
-options(auguR.data_path = "/path/to/your/data/")
+options(murmuR.data_path = "/path/to/your/data/")
 
 # Run the full pipeline for a radar, year and season
 run_ecmwf_preprocessing(year = 2024, season = "autumn")
@@ -99,11 +97,11 @@ Simulations can be run locally or on an HPC cluster:
 
 ```bash
 # Single simulation
-Rscript $(Rscript -e 'cat(system.file("scripts/simulate.R", package="auguR"))') \
+Rscript $(Rscript -e 'cat(system.file("scripts/simulate.R", package="murmuR"))') \
   --year 2024 --season autumn --cohort cohort1 --nbirds 100
 
 # Submit HPO jobs on cluster
-Rscript $(Rscript -e 'cat(system.file("scripts/submit_hpo.R", package="auguR"))')
+Rscript $(Rscript -e 'cat(system.file("scripts/submit_hpo.R", package="murmuR"))')
 ```
 
 ## Package structure
@@ -136,7 +134,7 @@ Key domain constants (defined in `R/constants.R`):
 
 ## Citation
 
-If you use `auguR` in your research, please cite:
+If you use `murmuR` in your research, please cite:
 
 > [tbd]
 

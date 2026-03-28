@@ -7,6 +7,6 @@
 # * https://testthat.r-lib.org/articles/special-files.html
 
 library(testthat)
-library(auguR)
+library(murmuR)
 
-test_check("auguR")
+test_check("murmuR")

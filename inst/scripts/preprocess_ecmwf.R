@@ -2,7 +2,7 @@
 # ERA5 single-level windowed preprocessing worker
 # Usage: Rscript preprocess_ecmwf.R --year 2017 --season autumn --function sum --window 24 --cores 14
 
-library(auguR)
+library(murmuR)
 library(optparse)
 
 parser <- OptionParser()

@@ -17,5 +17,5 @@ The \code{system()} exit code (0 on success) invisibly.
 }
 \description{
 Uses \code{rsync} over SSH to copy the \verb{tracks/} subdirectory from the cluster
-into the local auguR data directory.
+into the local murmuR data directory.
 }

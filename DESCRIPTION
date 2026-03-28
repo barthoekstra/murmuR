@@ -1,5 +1,5 @@
-Package: auguR
-Title: auguR - Simulation-Informed Forecasting of Bird Migration
+Package: murmuR
+Title: murmuR - Mechanistic Upwind Route-based Migration Modelling Using R
 Version: 0.0.0.9000
 Authors@R:
     person("Bart", "Hoekstra", , "mail@barthoekstra.nl", role = c("aut", "cre"))
@@ -13,8 +13,8 @@ License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.3
-URL: https://github.com/barthoekstra/auguR
-BugReports: https://github.com/barthoekstra/auguR/issues
+URL: https://github.com/barthoekstra/murmuR
+BugReports: https://github.com/barthoekstra/murmuR/issues
 Depends:
     R (>= 4.1.0),
     mlr3verse

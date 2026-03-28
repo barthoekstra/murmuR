@@ -36,7 +36,7 @@ season_datetimes <- function(year, season) {
 #'
 #' @export
 simulated_birds <- function(radar, year, season) {
-  basepath <- auguR_path(glue::glue(
+  basepath <- murmuR_path(glue::glue(
     "processed/tracks/radar_seasons/{radar}/{radar}_{year}_{season}"
   ))
   mig_tracks  <- data.table::as.data.table(readRDS(paste0(basepath, ".RDS")))
@@ -72,7 +72,7 @@ simulated_birds <- function(radar, year, season) {
 #' @export
 load_instantaneous_conditions <- function(radar, year, season, nomig = FALSE) {
   suffixes  <- c("sl_instant", "pl_instant", "sl_lsm")
-  basepaths <- auguR_path(glue::glue(
+  basepaths <- murmuR_path(glue::glue(
     "processed/tracks/radar_annotated_seasons/{radar}/{radar}_{year}_{season}_{suffixes}"
   ))
   if (nomig) basepaths <- paste0(basepaths, "_nomig")
@@ -100,7 +100,7 @@ load_instantaneous_conditions <- function(radar, year, season, nomig = FALSE) {
 #' @export
 load_stopover_conditions <- function(radar, year, season, nomig = FALSE) {
   suffixes  <- c("sl_instant", "sl_windowed", "sl_lsm")
-  basepaths <- auguR_path(glue::glue(
+  basepaths <- murmuR_path(glue::glue(
     "processed/tracks/radar_annotated_seasons/{radar}/{radar}_{year}_{season}_{suffixes}"
   ))
   if (nomig) basepaths <- paste0(basepaths, "_nomig")
@@ -137,7 +137,7 @@ load_stopover_conditions <- function(radar, year, season, nomig = FALSE) {
 #'
 #' @export
 load_phenology <- function(radar, year, season) {
-  readRDS(auguR_path(glue::glue(
+  readRDS(murmuR_path(glue::glue(
     "processed/tracks/radar_annotated_seasons/{radar}/{radar}_{year}_{season}_phenol.RDS"
   )))
 }
@@ -150,7 +150,7 @@ load_phenology <- function(radar, year, season) {
 #'
 #' @export
 load_radar_annotations <- function(radar, year, season) {
-  readRDS(auguR_path(glue::glue(
+  readRDS(murmuR_path(glue::glue(
     "processed/tracks/radar_annotated_seasons/{radar}/{radar}_{year}_{season}_rdr.RDS"
   )))
 }
@@ -163,7 +163,7 @@ load_radar_annotations <- function(radar, year, season) {
 #'
 #' @export
 load_radar_vpts <- function(radar, year, season) {
-  readRDS(auguR_path(glue::glue("vpts/{radar}/{radar}_{year}_{season}.RDS")))
+  readRDS(murmuR_path(glue::glue("vpts/{radar}/{radar}_{year}_{season}.RDS")))
 }
 
 # ---------------------------------------------------------------------------

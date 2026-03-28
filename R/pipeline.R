@@ -44,7 +44,7 @@ run_ibm_pipeline <- function(
         cohort$target_lon <- cohort$target_pos$target_lon
         heading           <- cohort$endogenous_heading
 
-        chunk_file <- auguR_path(glue::glue(
+        chunk_file <- murmuR_path(glue::glue(
           "processed/tracks/chunked/{year}/chunk_{season}_1_{heading}.RDS"
         ))
 
@@ -53,7 +53,7 @@ run_ibm_pipeline <- function(
           next
         }
 
-        era5_files <- auguR_path(glue::glue(
+        era5_files <- murmuR_path(glue::glue(
           "ecmwf-era5-pressurelevels/{year}",
           "/{year}{sprintf('%02d', months_seasons[[season]])}.nc"
         ))
@@ -156,7 +156,7 @@ run_track_processing_pipeline <- function(
       for (season in seasons) {
         message(glue::glue("Track processing: {radar_code} {year} {season}"))
 
-        chunk_files <- Sys.glob(auguR_path(glue::glue(
+        chunk_files <- Sys.glob(murmuR_path(glue::glue(
           "processed/tracks/chunked/{year}/chunk_{season}_*.RDS"
         )))
         if (length(chunk_files) == 0L) {
@@ -164,7 +164,7 @@ run_track_processing_pipeline <- function(
           next
         }
 
-        out_dir <- auguR_path(glue::glue("processed/tracks/radar_chunks/{radar_code}/{year}"))
+        out_dir <- murmuR_path(glue::glue("processed/tracks/radar_chunks/{radar_code}/{year}"))
         dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
         # Build radar catchment and wedge geometries
@@ -228,7 +228,7 @@ run_track_processing_pipeline <- function(
         # Aggregate chunks into season files
         for (track_type in c("regular", "nomig")) {
           suffix   <- if (track_type == "nomig") "_nomig" else ""
-          file_out <- auguR_path(glue::glue(
+          file_out <- murmuR_path(glue::glue(
             "processed/tracks/radar_seasons/{radar_code}/{radar_code}_{year}_{season}{suffix}.RDS"
           ))
           if (file.exists(file_out) && !overwrite) next
@@ -300,7 +300,7 @@ run_ecmwf_preprocessing <- function(
     mons          <- months_seasons[[season]]
     mons_expanded <- c(min(mons) - 1L, mons)
     for (year in years) {
-      sl_files <- auguR_path(glue::glue(
+      sl_files <- murmuR_path(glue::glue(
         "ecmwf-era5-singlelevels/{year}/{year}{sprintf('%02d', mons_expanded)}.nc"
       ))
       sl_files <- sl_files[file.exists(sl_files)]
@@ -313,7 +313,7 @@ run_ecmwf_preprocessing <- function(
           # Use the first season month as a completion sentinel: if its output
           # file exists the job was already run (months with no data are not
           # saved, so checking all() would always fail for partial datasets).
-          first_out <- auguR_path(glue::glue(
+          first_out <- murmuR_path(glue::glue(
             "processed/ecmwf-era5-singlelevels/ecmwf-era5-singlelevels-{func}",
             "/{year}/{year}{sprintf('%02d', min(mons))}_{window}hrs.RDS"
           ))
@@ -396,7 +396,7 @@ run_ecmwf_preprocessing <- function(
       # Skip months with no data (e.g. Nov/Oct when only Aug-Sep files exist)
       n_times <- length(stars::st_get_dimension_values(month_slice, "time"))
       if (n_times == 0L) next
-      out_file    <- auguR_path(glue::glue(
+      out_file    <- murmuR_path(glue::glue(
         "processed/ecmwf-era5-singlelevels/ecmwf-era5-singlelevels-{func}",
         "/{year}/{year}{sprintf('%02d', m)}_{window}hrs.RDS"
       ))
@@ -477,7 +477,7 @@ run_annotation_pipeline <- function(
           for (season in seasons) {
             for (month in months_seasons[[season]]) {
               suffix       <- if (track_type == "nomig") "_nomig" else ""
-              base_path    <- auguR_path(glue::glue("processed/tracks/radar_annotated/{radar}"))
+              base_path    <- murmuR_path(glue::glue("processed/tracks/radar_annotated/{radar}"))
               file_out     <- file.path(base_path, glue::glue(
                 "{radar}_{year}_{season}_{month}_{annotation_type}{suffix}.RDS"
               ))
@@ -490,7 +490,7 @@ run_annotation_pipeline <- function(
 
               tryCatch({
                 if (!annotation_type %in% c("rdr", "phenol")) {
-                  input_file <- auguR_path(glue::glue(
+                  input_file <- murmuR_path(glue::glue(
                     "processed/tracks/radar_seasons/{radar}/{radar}_{year}_{season}{suffix}.RDS"
                   ))
                   tracks <- readRDS(input_file)
@@ -537,14 +537,14 @@ run_annotation_pipeline <- function(
                   ),
                   "sl_instant"  = saveRDS(
                     strip_inst(annotate_ecmwf_inst(tracks_month,
-                      era5_files = Sys.glob(auguR_path(glue::glue(
+                      era5_files = Sys.glob(murmuR_path(glue::glue(
                         "ecmwf-era5-singlelevels/{year}/{year}{sprintf('%02d', month)}.nc"
                       ))))),
                     file_out
                   ),
                   "pl_instant"  = saveRDS(
                     strip_inst(annotate_ecmwf_inst(tracks_month,
-                      era5_files = Sys.glob(auguR_path(glue::glue(
+                      era5_files = Sys.glob(murmuR_path(glue::glue(
                         "ecmwf-era5-pressurelevels/{year}/{year}{sprintf('%02d', month)}*.nc"
                       ))))),
                     file_out
@@ -559,13 +559,13 @@ run_annotation_pipeline <- function(
             }
 
             # Aggregate months -> season
-            season_out <- auguR_path(glue::glue(
+            season_out <- murmuR_path(glue::glue(
               "processed/tracks/radar_annotated_seasons/{radar}",
               "/{radar}_{year}_{season}_{annotation_type}{suffix}.RDS"
             ))
             if (file.exists(season_out)) next
             suffix2 <- if (track_type == "nomig") "_nomig" else ""
-            month_files <- Sys.glob(auguR_path(glue::glue(
+            month_files <- Sys.glob(murmuR_path(glue::glue(
               "processed/tracks/radar_annotated/{radar}",
               "/{radar}_{year}_{season}_*_{annotation_type}{suffix2}.RDS"
             )))
@@ -651,7 +651,7 @@ run_model_data_pipeline <- function(
       for (season in seasons) {
         # Determine which use_sims variants still need output files
         sims_todo <- vapply(use_sims, function(usesims) {
-          file_out <- auguR_path(glue::glue(
+          file_out <- murmuR_path(glue::glue(
             "processed/model_data/{radar}/{radar}_{year}_{season}.parquet"
           ))
           if (!usesims) {
@@ -697,7 +697,7 @@ run_model_data_pipeline <- function(
         unique_tidx <- unique(birds$tidx)
 
         for (usesims in use_sims[sims_todo]) {
-          file_out <- auguR_path(glue::glue(
+          file_out <- murmuR_path(glue::glue(
             "processed/model_data/{radar}/{radar}_{year}_{season}.parquet"
           ))
           if (!usesims) {
