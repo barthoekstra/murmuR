@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # Submit feature selection jobs to Slurm via batchtools
-library(auguR)
+library(murmuR)
 library(batchtools)
 library(data.table)
 
@@ -8,7 +8,7 @@ reg_dir <- "fs/batchtools_registry"
 if (!dir.exists(reg_dir)) {
   reg <- makeExperimentRegistry(
     file.dir = reg_dir,
-    packages = c("auguR", "mlr3", "mlr3tuning", "mlr3learners",
+    packages = c("murmuR", "mlr3", "mlr3tuning", "mlr3learners",
                  "mlr3extralearners", "mlr3fselect", "mlr3pipelines",
                  "lightgbm", "duckdb")
   )
@@ -16,7 +16,7 @@ if (!dir.exists(reg_dir)) {
   reg <- loadRegistry(reg_dir, writeable = TRUE)
 }
 
-tmpl <- system.file("templates/slurm/fs.tmpl", package = "auguR")
+tmpl <- system.file("templates/slurm/fs.tmpl", package = "murmuR")
 reg$cluster.functions <- makeClusterFunctionsSlurm(template = tmpl)
 
 radars        <- c("nlhrw", "nldhl")
@@ -25,7 +25,7 @@ env_samplings <- c("dynamic", "static_stopover_enroute", "static_stopover", "rad
 learner_type  <- "tweedie"
 
 addAlgorithm("fs", fun = function(job, data, instance, radar, season, learner, sampling, ...) {
-  library(auguR)
+  library(murmuR)
   do_fs(learner = learner, radar = radar, season = season, sampling = sampling, test = FALSE)
 })
 

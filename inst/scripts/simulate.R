@@ -3,7 +3,7 @@
 # Usage: Rscript simulate.R [options]
 # See --help for available options.
 
-library(auguR)
+library(murmuR)
 library(optparse)
 library(parallel)
 
@@ -51,8 +51,8 @@ message("Start time: ", start_time)
 
 sf::sf_use_s2(FALSE)
 
-datadir   <- args$datadir   %||% auguR_path("ecmwf-era5-pressurelevels/")
-targetdir <- args$targetdir %||% auguR_path("tracks/")
+datadir   <- args$datadir   %||% murmuR_path("ecmwf-era5-pressurelevels/")
+targetdir <- args$targetdir %||% murmuR_path("tracks/")
 dir.create(targetdir, recursive = TRUE, showWarnings = FALSE)
 
 if (!is.na(args$cohort)) {

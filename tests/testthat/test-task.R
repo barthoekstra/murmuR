@@ -39,10 +39,10 @@ test_that("create_task groups by year", {
 
 test_that("create_task errors when no parquet files match", {
   # Without data available, any sampling string should produce a "no files found" error.
-  # We set auguR.data_path to a temp dir to guarantee no files exist.
-  old_opt <- getOption("auguR.data_path")
-  options(auguR.data_path = tempdir())
-  on.exit(options(auguR.data_path = old_opt), add = TRUE)
+  # We set murmuR.data_path to a temp dir to guarantee no files exist.
+  old_opt <- getOption("murmuR.data_path")
+  options(murmuR.data_path = tempdir())
+  on.exit(options(murmuR.data_path = old_opt), add = TRUE)
 
   expect_error(
     create_task("nlhrw", "autumn", "dynamic"),

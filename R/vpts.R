@@ -39,7 +39,7 @@ load_vpts <- function(
       year   <- combos$year[[i]]
       season <- combos$season[[i]]
 
-      file_out <- auguR_path(glue::glue("vpts/{radar}/{radar}_{year}_{season}.RDS"))
+      file_out <- murmuR_path(glue::glue("vpts/{radar}/{radar}_{year}_{season}.RDS"))
       if (file.exists(file_out) && !overwrite) {
         p(glue::glue("Skipping {radar} {year} {season} (exists)"))
         written[[glue::glue("{radar}_{year}_{season}")]] <- file_out
@@ -49,7 +49,7 @@ load_vpts <- function(
       dir.create(dirname(file_out), recursive = TRUE, showWarnings = FALSE)
 
       mons     <- months_seasons[[season]]
-      mon_dirs <- auguR_path(
+      mon_dirs <- murmuR_path(
         glue::glue("vertical-profiles/{radar}/{year}/{sprintf('%02d', mons)}")
       )
 

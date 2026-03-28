@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # ===========================================================================
-# auguR — minimal end-to-end pipeline example
+# murmuR — minimal end-to-end pipeline example
 #
 # Demonstrates the full pipeline from IBM simulation → model evaluation on a
 # small sample dataset (2 years, 1 radar, autumn only, 2 ERA5 months).
@@ -24,7 +24,7 @@
 # ===========================================================================
 
 suppressPackageStartupMessages({
-  library(auguR)
+  library(murmuR)
   library(data.table)
   library(future.apply)
   library(progressr)
@@ -45,7 +45,7 @@ DATA_PATH      <- get_arg("--data-path",
 REFERENCE_PATH <- get_arg("--ref-path",
                            Sys.getenv("MURMUR_REF_PATH", NA_character_))
 
-options(auguR.data_path = DATA_PATH)
+options(murmuR.data_path = DATA_PATH)
 future::plan(future::multisession, workers = max(1L, future::availableCores() - 1L))
 progressr::handlers("progress")
 options(future.globals.maxSize = 100000 * 1024^2)
@@ -61,7 +61,7 @@ NSIMS    <- 2L      # simulation replicates per cohort (increase for production)
 SAMPLING <- c("dynamic", "radar")   # sampling strategies to benchmark
 
 cat(sprintf(
-  "\n=== auguR minimal pipeline ===\n  Data path : %s\n  Years     : %s\n",
+  "\n=== murmuR minimal pipeline ===\n  Data path : %s\n  Years     : %s\n",
   DATA_PATH, paste(YEARS, collapse = ", ")
 ))
 
@@ -195,7 +195,7 @@ for (radar in RADARS) {
 # ===========================================================================
 message("\n=== Results ===")
 
-score_files <- Sys.glob(auguR_path(
+score_files <- Sys.glob(murmuR_path(
   "models/benchmarks/*_score.RDS"
 ))
 
