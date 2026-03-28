@@ -3,13 +3,13 @@ Title: murmuR - Mechanistic Upwind Route-based Migration Modelling Using R
 Version: 0.0.0.9000
 Authors@R:
     person("Bart", "Hoekstra", , "mail@barthoekstra.nl", role = c("aut", "cre"))
-Description: A hybrid forecasting framework that combines a physics-aware
+Description: murmuR (Mechanistic Upwind Route-based Migration Modelling Using R) is a hybrid forecasting framework that combines a physics-aware
     individual-based model (IBM) of nocturnal bird migration with LightGBM
     machine learning to predict altitude-resolved bird densities at weather
     radar stations. Simulated migration tracks dynamically sample
     environmental conditions along biologically plausible routes, improving
     forecasts of rare peak migration events for dynamic aeroconservation.
-License: MIT + file LICENSE
+License: AGPL (>= 3)
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.3
