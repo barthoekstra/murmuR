@@ -16,8 +16,7 @@ RoxygenNote: 7.3.3
 URL: https://github.com/barthoekstra/murmuR
 BugReports: https://github.com/barthoekstra/murmuR/issues
 Depends:
-    R (>= 4.1.0),
-    mlr3verse
+    R (>= 4.1.0)
 Imports:
     assertthat,
     bioRad,
