@@ -1,5 +1,7 @@
 # murmuR — Mechanistic Upwind Route-based Migration Modelling Using R
 
+[![DOI](https://zenodo.org/badge/1057814440.svg)](https://doi.org/10.5281/zenodo.19823042)
+
 **Simulation-Informed Forecasting of Bird Migration**
 
 <!-- badges: start -->
