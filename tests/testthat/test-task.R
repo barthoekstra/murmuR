@@ -58,11 +58,12 @@ test_that("only dynamic sampling can use simulated arrivals", {
   for (suffix in c("", "_nosims")) {
     file <- sprintf("nlhrw_2019_autumn%s_3km_noninterpolated.parquet", suffix)
     nanoparquet::write_parquet(
-      data.frame(year = 2019L, dens = c(1, 2), height = c(50, 100), nr_birds = 2L),
+      data.frame(year = 2019L, dens = c(1, 2), height = c(50, 100), mtr_low = 10, nr_birds = 2L),
       file.path(dir, file)
     )
   }
-  expect_true("nr_birds" %in% create_task("nlhrw", "autumn", "dynamic")$feature_names)
+  dyn <- create_task("nlhrw", "autumn", "dynamic")
+  expect_setequal(dyn$feature_names, c("height", "nr_birds"))
   fixed <- create_task("nlhrw", "autumn", "static_stopover_enroute")
   expect_equal(fixed$feature_names, "height")
 })

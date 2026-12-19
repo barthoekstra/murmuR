@@ -16,13 +16,15 @@ calculate_proportion_migration(
 
 \item{top}{Integer. Number of predicted-top nights to evaluate. Defaults to \code{10}.}
 
-\item{height_cutoff}{Logical. Use low-altitude ranks. Defaults to \code{FALSE}.}
+\item{height_cutoff}{Logical. Use low-altitude ranks and traffic (\code{mtr_low}).}
 
 \item{relative_to_truth}{Logical. If \code{TRUE}, return proportion relative to
 the truth top-N; otherwise relative to the season total. Defaults to \code{FALSE}.}
 }
 \value{
-A single numeric value in (0, ∞).
+Observed traffic on predicted peak nights divided by the observed
+reference traffic. Can exceed one when the reference nights are ranked
+by density. Returns \code{NA} if there is no reference traffic.
 }
 \description{
 Calculate the migration proportion captured by the top-N predicted nights

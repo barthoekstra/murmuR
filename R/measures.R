@@ -107,6 +107,17 @@ calculate_top_nights_identified <- function(dt, top = 10, height_cutoff = FALSE)
     dplyr::pull(nr_identified)
 }
 
+# Each profile has one traffic rate, repeated for all heights.
+# The time step cancels in both ratios.
+profile_traffic <- function(dt, height_cutoff) {
+  if (height_cutoff) {
+    if (!"mtr_low" %in% names(dt)) stop("Rebuild model data to include mtr_low")
+    dt <- dplyr::filter(dt, height <= 250)
+    dt$mtr <- dt$mtr_low
+  }
+  dplyr::distinct(dt, datetime, .keep_all = TRUE)
+}
+
 #' Calculate how many nights are needed to capture a given migration proportion
 #'
 #' Sorts nights by predicted rank (best first) and accumulates migration
@@ -116,7 +127,7 @@ calculate_top_nights_identified <- function(dt, top = 10, height_cutoff = FALSE)
 #'
 #' @param dt A `data.table` as returned by [add_night_ranks()].
 #' @param prop Numeric in (0, 1). Target cumulative proportion. Defaults to `0.5`.
-#' @param height_cutoff Logical. Use low-altitude ranks. Defaults to `FALSE`.
+#' @param height_cutoff Logical. Use low-altitude ranks and traffic (`mtr_low`).
 #' @param relative_to_truth Logical. If `TRUE`, return
 #'   `truth_rank / pred_rank`. Defaults to `FALSE`.
 #'
@@ -130,27 +141,18 @@ calculate_nights_for_prop <- function(dt, prop = 0.5, height_cutoff = FALSE,
   truth_sym <- rlang::sym(truth_col)
   pred_sym  <- rlang::sym(pred_col)
 
-  timestep      <- diff(dt$datetime)
-  timestep      <- timestep[timestep > 0]
-  timestep_corr <- as.numeric(timestep[which.max(table(timestep))]) / 3600
+  hourly <- profile_traffic(dt, height_cutoff)
+  total <- sum(hourly$mtr)
+  if (is.na(total) || total == 0) return(NA_real_)
 
-  pull_rank_at_prop <- function(data, rank_sym) {
-    data |>
-      dplyr::arrange(!!rank_sym) |>
-      dplyr::select(datetime, mtr, night_num, !!rank_sym) |>
-      dplyr::distinct() |>
-      dplyr::mutate(
-        mt        = cumsum(mtr * timestep_corr),
-        season_mt = max(mt),
-        prop_mt   = mt / season_mt
-      ) |>
-      dplyr::filter(prop_mt >= !!prop) |>
-      utils::head(1) |>
-      dplyr::pull(!!rank_sym)
+  pull_rank_at_prop <- function(rank_sym) {
+    ranked <- dplyr::arrange(hourly, !!rank_sym)
+    i <- which(cumsum(ranked$mtr) >= prop * total)[1]
+    dplyr::pull(ranked, !!rank_sym)[i]
   }
 
-  pred_nights  <- pull_rank_at_prop(dt, pred_sym)
-  truth_nights <- pull_rank_at_prop(dt, truth_sym)
+  pred_nights  <- pull_rank_at_prop(pred_sym)
+  truth_nights <- pull_rank_at_prop(truth_sym)
 
   if (relative_to_truth) truth_nights / pred_nights else pred_nights - truth_nights
 }
@@ -159,11 +161,13 @@ calculate_nights_for_prop <- function(dt, prop = 0.5, height_cutoff = FALSE,
 #'
 #' @param dt A `data.table` as returned by [add_night_ranks()].
 #' @param top Integer. Number of predicted-top nights to evaluate. Defaults to `10`.
-#' @param height_cutoff Logical. Use low-altitude ranks. Defaults to `FALSE`.
+#' @param height_cutoff Logical. Use low-altitude ranks and traffic (`mtr_low`).
 #' @param relative_to_truth Logical. If `TRUE`, return proportion relative to
 #'   the truth top-N; otherwise relative to the season total. Defaults to `FALSE`.
 #'
-#' @return A single numeric value in (0, ∞).
+#' @return Observed traffic on predicted peak nights divided by the observed
+#'   reference traffic. Can exceed one when the reference nights are ranked
+#'   by density. Returns `NA` if there is no reference traffic.
 #'
 #' @export
 calculate_proportion_migration <- function(dt, top = 10, height_cutoff = FALSE,
@@ -173,9 +177,7 @@ calculate_proportion_migration <- function(dt, top = 10, height_cutoff = FALSE,
   truth_sym <- rlang::sym(truth_col)
   pred_sym  <- rlang::sym(pred_col)
 
-  # One traffic rate per profile. The common time step cancels in the ratio.
-  hourly <- dt |>
-    dplyr::distinct(datetime, .keep_all = TRUE)
+  hourly <- profile_traffic(dt, height_cutoff)
   peak_mt <- function(rank_sym) {
     hourly |>
       dplyr::filter(!!rank_sym <= top) |>
@@ -184,6 +186,7 @@ calculate_proportion_migration <- function(dt, top = 10, height_cutoff = FALSE,
   }
 
   reference <- if (relative_to_truth) peak_mt(truth_sym) else sum(hourly$mtr)
+  if (is.na(reference) || reference == 0) return(NA_real_)
   peak_mt(pred_sym) / reference
 }
 
@@ -263,7 +266,8 @@ make_migration_measure <- function(id, range, minimize, required_cols, score_fn)
 
 # Column sets shared across measure definitions
 .cols_basic <- c("datetime", "height", "night_num", "dens", "vid")
-.cols_mtr   <- c("datetime", "height", "night_num", "dens", "vid", "mtr", "mt")
+.cols_mtr   <- c(.cols_basic, "mtr")
+.cols_mtr_low <- c(.cols_basic, "mtr_low")
 
 # Custom measures defined via the factory
 .measure_defs <- list(
@@ -289,22 +293,22 @@ make_migration_measure <- function(id, range, minimize, required_cols, score_fn)
        cols = .cols_mtr,
        fn = function(dt) calculate_proportion_migration(add_night_ranks(dt), top = 10, height_cutoff = FALSE, relative_to_truth = TRUE)),
   list(id = "regr.propmiglowalt", range = c(0, 1), minimize = FALSE,
-       cols = .cols_mtr,
+       cols = .cols_mtr_low,
        fn = function(dt) calculate_proportion_migration(add_night_ranks(dt), top = 10, height_cutoff = TRUE)),
   list(id = "regr.propmiglowaltrtt", range = c(0, Inf), minimize = FALSE,
-       cols = .cols_mtr,
+       cols = .cols_mtr_low,
        fn = function(dt) calculate_proportion_migration(add_night_ranks(dt), top = 10, height_cutoff = TRUE, relative_to_truth = TRUE)),
   list(id = "regr.nightsneeded", range = c(-Inf, Inf), minimize = TRUE,
        cols = .cols_mtr,
        fn = function(dt) calculate_nights_for_prop(add_night_ranks(dt), prop = 0.5, relative_to_truth = FALSE, height_cutoff = FALSE)),
   list(id = "regr.nightsneededlowalt", range = c(-Inf, Inf), minimize = TRUE,
-       cols = .cols_mtr,
+       cols = .cols_mtr_low,
        fn = function(dt) calculate_nights_for_prop(add_night_ranks(dt), prop = 0.5, relative_to_truth = FALSE, height_cutoff = TRUE)),
   list(id = "regr.nightsneededrtt", range = c(0, Inf), minimize = FALSE,
        cols = .cols_mtr,
        fn = function(dt) calculate_nights_for_prop(add_night_ranks(dt), prop = 0.5, relative_to_truth = TRUE, height_cutoff = FALSE)),
   list(id = "regr.nightsneededlowaltrtt", range = c(0, Inf), minimize = FALSE,
-       cols = .cols_mtr,
+       cols = .cols_mtr_low,
        fn = function(dt) calculate_nights_for_prop(add_night_ranks(dt), prop = 0.5, relative_to_truth = TRUE, height_cutoff = TRUE))
 )
 

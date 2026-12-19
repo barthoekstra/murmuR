@@ -73,7 +73,7 @@ create_task <- function(radar, season, sampling = "dynamic", dataset = "hourly")
 
   non_pred_features <- c(
     "datetime", "tidx", "tidx_orig",
-    "vid", "mt", "mtr",
+    "vid", "mt", "mtr", "mtr_low",
     "period_mtr", "period_rank_mtr", "prop_mtr",
     "period_vid", "period_rank_vid", "prop_vid",
     "day_num", "night_num", "interpolated"

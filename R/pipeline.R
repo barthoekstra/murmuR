@@ -720,6 +720,9 @@ process_model_data_combo <- function(radar, year, season, use_sims, quickrun,
     as.data.frame() |>
     dplyr::select(datetime, mtr, mt, vid) |>
     data.table::as.data.table()
+  vpi_low <- bioRad::integrate_profile(vpts_orig, alt_max = 300)
+  stopifnot(identical(vpi$datetime, vpi_low$datetime))
+  vpi$mtr_low <- vpi_low$mtr
   data.table::setkey(vpi, datetime)
 
   vpts_dt <- vpts_orig |>

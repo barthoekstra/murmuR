@@ -208,3 +208,18 @@ test_that("a tie at the cutoff does not change the number of nights or hours", {
   expect_equal(calculate_top_nights_identified(add_night_ranks(dt), top = 2L), 2L)
   expect_equal(calculate_peak_hours_identified(dt, top = 2L), 2L)
 })
+
+test_that("low altitude ranks use traffic in the same layer", {
+  dt <- make_measures_dt(n_nights = 2L, n_hours = 1L, n_heights = 2L)
+  dt[, `:=`(dens = 3 - night_num, response = night_num, mtr = 10, mtr_low = 2 * night_num - 1)]
+  ranked <- add_night_ranks(dt)
+  expect_equal(calculate_proportion_migration(ranked, 1, FALSE, TRUE), 1)
+  expect_equal(calculate_proportion_migration(ranked, 1, TRUE, TRUE), 3)
+  expect_equal(calculate_proportion_migration(ranked, 1, TRUE), 0.75)
+  expect_equal(calculate_nights_for_prop(ranked, 0.5, TRUE), -1)
+  ranked[, mtr_low := 0]
+  expect_true(is.na(calculate_proportion_migration(ranked, 1, TRUE, TRUE)))
+  expect_true(is.na(calculate_nights_for_prop(ranked, 0.5, TRUE)))
+  ranked[, mtr_low := NULL]
+  expect_error(calculate_proportion_migration(ranked, 1, TRUE), "mtr_low")
+})
