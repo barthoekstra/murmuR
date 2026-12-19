@@ -88,3 +88,31 @@ test_that("Simulation runs with dummy environment", {
   sim$run(steps = 1:3)
   expect_equal(dim(sim$data$data$states), c(length(env$time), 2))
 })
+
+test_that("run_ibm reads the requested pressure level and hourly timestamps", {
+  # Calm winds at 850 hPa, southerly winds on the adjacent level.
+  file <- tempfile(fileext = ".nc")
+  on.exit(unlink(file), add = TRUE)
+  dims <- list(
+    ncdf4::ncdim_def("longitude", "degrees_east", -10:20),
+    ncdf4::ncdim_def("latitude", "degrees_north", 63:40),
+    ncdf4::ncdim_def("level", "hPa", c(850, 825)),
+    ncdf4::ncdim_def("time", "hours since 2019-10-01 20:00:00", 0:4)
+  )
+  wind <- array(0, c(31, 24, 2, 5))
+  nc <- ncdf4::nc_create(file, lapply(c("u", "v"), function(name) {
+    ncdf4::ncvar_def(name, "m/s", dims)
+  }))
+  ncdf4::ncvar_put(nc, "u", wind)
+  wind[, , 2, ] <- 5
+  ncdf4::ncvar_put(nc, "v", wind)
+  ncdf4::nc_close(nc)
+
+  cohort <- list(name = "cohort1", season = "autumn", endogenous_heading = 215,
+                 target_lat = 36, target_lon = -5)
+  tracks <- suppressMessages(run_ibm(file, cohort, nbirds = 5, randomseed = 42,
+                                     pressurelevel = 850, groundspeeds = TRUE))
+  expect_equal(unique(tracks$datetime), as.POSIXct("2019-10-01 20:00:00", tz = "UTC") + 0:4 * 3600)
+  expect_equal(unique(tracks$groundspeed[tracks$groundspeed > 0]), 10)
+  expect_error(run_ibm(file, cohort, nbirds = 1, pressurelevel = 700), "700")
+})

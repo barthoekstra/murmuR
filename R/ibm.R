@@ -770,22 +770,6 @@ run_ibm <- function(
     }
   }
 
-  # Read year and pressure level id
-  read_year_plid <- function(path, pressurelevel) {
-    nc <- ncdf4::nc_open(path)
-    on.exit(ncdf4::nc_close(nc))
-
-    time_name <- nc$dim[grep("time", names(nc$dim))][[1]]$name
-    year <- as.numeric(format(as.POSIXct(nc$dim[[time_name]]$vals)[[1]], "%Y"))
-    pl_name <- nc$dim[grep("level", names(nc$dim))][[1]]$name
-    plid <- which(ncdf4::ncvar_get(nc, varid = pl_name) == pressurelevel)
-    return(list(year = year, plid = plid))
-  }
-
-  year_plid <- read_year_plid(era5_files[[1]], pressurelevel)
-  year <- year_plid$year
-  cohort$year <- year
-
   settings <- list(
     num_birds = nbirds,
     rngseed = randomseed,
@@ -803,11 +787,11 @@ run_ibm <- function(
 
   read_winds <- function(x) {
     nc <- ncdf4::nc_open(x)
+    on.exit(ncdf4::nc_close(nc))
     if (!all(c("u", "v") %in% names(nc$var))) {
       warning(glue::glue(
         "Skipping simulation with file {x}: u and v winds not present"
       ))
-      ncdf4::nc_close(nc)
       return(NULL)
     }
     # Read time metadata now; read_mdim may return numeric indices instead of
@@ -816,12 +800,15 @@ run_ibm <- function(
     timename  <- timenames[timenames %in% names(nc$dim)][[1L]]
     timevals  <- nc$dim[[timename]]$vals
     timeunits <- nc$dim[[timename]]$units
-    ncdf4::nc_close(nc)
+    pl_name <- intersect(c("level", "pressure_level"), names(nc$dim))
+    if (length(pl_name) != 1L) stop(glue::glue("Cannot identify pressure levels in {x}"))
+    plid <- match(pressurelevel, nc$dim[[pl_name]]$vals)
+    if (is.na(plid)) stop(glue::glue("No {pressurelevel} hPa level in {x}"))
 
     w <- stars::read_mdim(
       x,
       variable = c("u", "v"),
-      offset = c(0, 0, year_plid$plid, 0),
+      offset = c(0, 0, plid - 1L, 0),  # read_mdim uses zero-based offsets
       count = c(NA, NA, 1, NA)
     )
 
@@ -870,6 +857,7 @@ run_ibm <- function(
     }
   }
 
+  settings$cohort$year <- lubridate::year(stars::st_get_dimension_values(wind, "time")[1])
   if (!is.null(timesteps)) {
     wind <- wind[,,,, timesteps]
   }
