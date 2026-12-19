@@ -40,6 +40,19 @@ test_that("Bird initializes and resets correctly", {
   expect_equal(b$state, 0)
 })
 
+test_that("the wind grid has straight latitude boundaries", {
+  # Workers can use spherical geometry even when the main session does not.
+  old <- sf::sf_use_s2()
+  on.exit(sf::sf_use_s2(old), add = TRUE)
+  sf::sf_use_s2(TRUE)
+  env <- DummyEnv$new()
+  env$bounds <- simulation_area
+  b <- Bird$new(id = 1, lat = 40.2, lon = 5, env = env, start_day = 0)
+  expect_true(b$check_bounds())
+  b$reset(lon = 5, lat = 63.5)
+  expect_false(b$check_bounds())
+})
+
 test_that("Bird takes steps", {
   env <- DummyEnv$new()
   b <- Bird$new(

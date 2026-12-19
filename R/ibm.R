@@ -199,17 +199,9 @@ Bird <- R6::R6Class(
     #' Check if bird is within simulation domain
     #' @return Boolean
     check_bounds = function() {
-      as.vector(
-        suppressMessages(
-          suppressWarnings(
-            sf::st_intersects(
-              sf::st_as_sfc(self$env$bounds),
-              sf::st_point(self$pos),
-              sparse = FALSE
-            )
-          )
-        )
-      )
+      bbox <- self$env$bounds
+      self$pos[1] >= bbox[["xmin"]] && self$pos[1] <= bbox[["xmax"]] &&
+        self$pos[2] >= bbox[["ymin"]] && self$pos[2] <= bbox[["ymax"]]
     },
 
     #' @description
@@ -745,9 +737,6 @@ run_ibm <- function(
   ...
 ) {
   start_time <- Sys.time()
-  use_s2 <- sf::sf_use_s2()
-  on.exit(sf::sf_use_s2(use_s2), add = TRUE)
-  sf::sf_use_s2(FALSE)
 
   assertthat::assert_that(
     assertthat::has_name(cohort, "endogenous_heading"),
