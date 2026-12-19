@@ -292,26 +292,9 @@ do_fs <- function(learner, radar, season, sampling, test = FALSE,
 
   task <- create_task(radar, season, sampling, dataset = dataset)
 
-  optimizer <- mlr3fselect::fs("rfe",
-    n_features     = 5L,
-    feature_fraction = 0.8,
-    aggregation    = "rank"
-  )
-
-  set.seed(42L)
-  years <- unique(task$data(cols = "year")$year)
-  cv    <- mlr3::rsmp("cv", folds = length(years))
-
-  instance <- mlr3fselect::fsi(
-    task       = task,
-    learner    = learner,
-    resampling = cv,
-    measures   = mlr3::msr("regr.rmse"),
-    terminator = mlr3tuning::trm("none")
-  )
-
   tictoc::tic(glue::glue("Feature selection: {learner$id} {radar} {season} {sampling}"))
-  optimizer$optimize(instance)
+  set.seed(42L)
+  instance <- run_rfe(task, learner, seed = NULL)
   tictoc::toc()
 
   saveRDS(instance, file_out)
@@ -329,6 +312,54 @@ do_fs <- function(learner, radar, season, sampling, test = FALSE,
   saveRDS(archive, stringr::str_replace(file_out, "feature_selection/", "feature_selection/summarised/"))
 
   invisible(TRUE)
+}
+
+#' Run recursive feature elimination on a training task
+#'
+#' Uses the same year-grouped resampling as [do_fs()]. Pass only the training
+#' years when selecting predictors for a held-out year.
+#'
+#' @param task An mlr3 regression task with `year` as its grouping variable.
+#' @param learner An mlr3 learner with feature importance.
+#' @param keep_models Keep fitted models from earlier elimination steps.
+#' @param seed Seed for breaking ties in predictor ranks. Use `NULL` to
+#'   continue the random sequence used for the year split, as in [do_fs()].
+#'
+#' @return The optimised mlr3fselect instance, including its archive.
+#' @export
+run_rfe <- function(task, learner, keep_models = TRUE, seed = 42L) {
+  optimizer <- mlr3fselect::fs("rfe",
+    n_features     = 5L,
+    feature_fraction = 0.8,
+    aggregation    = "rank"
+  )
+
+  years <- unique(task$data(cols = "year")$year)
+  cv    <- mlr3::rsmp("cv", folds = length(years))
+
+  # After ranking the predictors, the next fit only needs their names.
+  callbacks <- if (!keep_models) {
+    list(mlr3fselect::callback_batch_fselect(
+      "discard_models",
+      on_optimizer_before_eval = function(callback, context) {
+        bmr <- context$instance$archive$benchmark_result
+        if (!is.null(bmr) && length(bmr$uhashes)) bmr$discard(models = TRUE)
+        gc(verbose = FALSE)
+      }
+    ))
+  }
+  instance <- mlr3fselect::fsi(
+    task       = task,
+    learner    = learner,
+    resampling = cv,
+    measures   = mlr3::msr("regr.rmse"),
+    terminator = mlr3tuning::trm("none"),
+    callbacks  = callbacks
+  )
+
+  if (!is.null(seed)) set.seed(seed)
+  optimizer$optimize(instance)
+  instance
 }
 
 # ---------------------------------------------------------------------------
