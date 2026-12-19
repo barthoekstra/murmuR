@@ -923,21 +923,17 @@ run_ibm <- function(
 #'
 #' @keywords internal
 sample_spawn_location <- function(bbox, season) {
-  # Autumn: birds enter from top/right edge, offset inward (negative)
-
-  # Spring: birds enter from bottom/left edge, offset outward (positive)
+  # Sample along one edge and move into the wind field perpendicular to it.
   sign <- if (season == "autumn") -1 else 1
 
   if (runif(1) > 0.5) {
-    # Primary edge: top (autumn) or bottom (spring)
     lat <- if (season == "autumn") bbox[["ymax"]] else bbox[["ymin"]]
-    lat <- lat + runif(1, 0, 10) * sign
-    lon <- runif(1, bbox[["xmin"]], bbox[["xmax"]]) + runif(1, 0, 15) * sign
+    lat <- lat + runif(1, 0, min(10, bbox[["ymax"]] - bbox[["ymin"]])) * sign
+    lon <- runif(1, bbox[["xmin"]], bbox[["xmax"]])
   } else {
-    # Secondary edge: right (autumn) or left (spring)
     lon <- if (season == "autumn") bbox[["xmax"]] else bbox[["xmin"]]
-    lon <- lon + runif(1, 0, 15) * sign
-    lat <- runif(1, bbox[["ymin"]], bbox[["ymax"]]) + runif(1, 0, 10) * sign
+    lon <- lon + runif(1, 0, min(15, bbox[["xmax"]] - bbox[["xmin"]])) * sign
+    lat <- runif(1, bbox[["ymin"]], bbox[["ymax"]])
   }
 
   c(lon = lon, lat = lat)

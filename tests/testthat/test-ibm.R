@@ -116,3 +116,15 @@ test_that("run_ibm reads the requested pressure level and hourly timestamps", {
   expect_equal(unique(tracks$groundspeed[tracks$groundspeed > 0]), 10)
   expect_error(run_ibm(file, cohort, nbirds = 1, pressurelevel = 700), "700")
 })
+
+test_that("birds start inside the wind field in both seasons", {
+  set.seed(42)
+  for (box in list(c(xmin = -10, ymin = 40, xmax = 25, ymax = 65),
+                   c(xmin = 2, ymin = 50, xmax = 6, ymax = 54))) {
+    for (season in c("autumn", "spring")) {
+      xy <- replicate(200, sample_spawn_location(box, season))
+      expect_true(all(xy["lon", ] >= box["xmin"] & xy["lon", ] <= box["xmax"]))
+      expect_true(all(xy["lat", ] >= box["ymin"] & xy["lat", ] <= box["ymax"]))
+    }
+  }
+})
