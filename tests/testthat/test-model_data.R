@@ -100,3 +100,35 @@ test_that("fallback locations supply weather without adding a simulated arrival"
   expect_equal(arrival$stp_t, 3)
   expect_equal(sample_hour(FALSE)$nr_birds, 0)
 })
+
+test_that("3 km files use traffic and ranks for the retained layers", {
+  dt <- data.table::data.table(
+    datetime = rep(as.POSIXct("2020-04-01", tz = "UTC") + 0:1 * 86400, each = 3),
+    height = rep(c(0, 3000, 3050), 2), day_num = 0L, night_num = rep(1:2, each = 3),
+    dens = rep(c(NA, 1, 2), 2), solar_elev = -1, interpolated = FALSE,
+    vid = rep(c(1, 2), each = 3), mtr = rep(c(10, 20), each = 3),
+    mt = rep(c(5, 10), each = 3), mtr_low = 1
+  )
+  dt <- dt[calculate_night_metrics(dt), on = "datetime"]
+  profile <- data.table::data.table(
+    datetime = unique(dt$datetime), vid = c(1, 0.5), mtr = c(10, 5), mt = c(5, 2.5)
+  )
+  dir <- tempfile()
+  write_model_data(dt, file.path(dir, "all.parquet"), vpi_3km = profile)
+
+  read <- function(name) nanoparquet::read_parquet(file.path(dir, name))
+  expect_equal(read("all.parquet")$mtr, c(10, 10, 20, 20))
+  expect_equal(read("all_noninterp.parquet")$period_rank_mtr, c(2, 2, 1, 1))
+  short <- read("all_3km.parquet")
+  expect_equal(short$height, c(3000, 3000))
+  expect_equal(short$mtr, c(10, 5))
+  expect_equal(short$mt, c(5, 2.5))
+  expect_equal(short$vid, c(1, 0.5))
+  expect_equal(short$mtr_low, c(1, 1))
+  expect_equal(short$period_rank_mtr, c(1, 2))
+  expect_equal(short$period_vid, c(2, 1) / 3)
+  expect_equal(read("all_3km_noninterpolated.parquet"), short)
+
+  write_model_data(dt, file.path(dir, "quick.parquet"), quickrun = TRUE, vpi_3km = profile)
+  expect_equal(read("quick_3km_noninterpolated.parquet"), short)
+})

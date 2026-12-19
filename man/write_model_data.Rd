@@ -2,24 +2,25 @@
 % Please edit documentation in R/model_data.R
 \name{write_model_data}
 \alias{write_model_data}
-\title{Write model-data in both RDS and Parquet formats}
+\title{Write model data to Parquet}
 \usage{
-write_model_data(final_data, file_out, quickrun = FALSE)
+write_model_data(final_data, file_out, quickrun = FALSE, vpi_3km = NULL)
 }
 \arguments{
-\item{final_data}{A \code{data.table} / \code{data.frame} of model data.}
+\item{final_data}{A \code{data.table} of model data.}
 
 \item{file_out}{Character string. Base output path (\code{.parquet} extension).}
 
-\item{quickrun}{Logical. If \code{TRUE}, only the \verb{_3km_noninterpolated} file is
-written. Defaults to \code{FALSE}.}
+\item{quickrun}{Logical. Write only the hourly 3 km file.}
+
+\item{vpi_3km}{Optional \code{data.table} with \code{datetime}, \code{vid}, \code{mtr} and \code{mt}
+for the retained layers when the input includes heights above 3000 m.
+If omitted, the input must already have the appropriate profile totals.}
 }
 \value{
-A list of status strings (invisibly).
+Invisibly \code{NULL}.
 }
 \description{
-Applies a standard set of filters and writes the resulting data as parquet
-(and optionally RDS) files. Always writes the \verb{_3km_noninterpolated} variant;
-optionally writes the full, \verb{_noninterp}, and \verb{_3km} variants when
-\code{quickrun = FALSE}.
+Always writes the \verb{_3km_noninterpolated} file. Also writes the full,
+\verb{_noninterp} and \verb{_3km} files when \code{quickrun = FALSE}.
 }

@@ -720,10 +720,15 @@ process_model_data_combo <- function(radar, year, season, use_sims, quickrun,
 
   # Load and prepare vpts data, then free the raw vpts object
   vpts_orig <- load_radar_vpts(radar, year, season)
-  vpi       <- bioRad::integrate_profile(vpts_orig) |>
-    as.data.frame() |>
-    dplyr::select(datetime, mtr, mt, vid) |>
-    data.table::as.data.table()
+  # Heights are the lower edge of each 50 m bin. Include the 3000 m bin.
+  profile <- function(top) {
+    bioRad::integrate_profile(vpts_orig, alt_max = top) |>
+      as.data.frame() |>
+      dplyr::select(datetime, mtr, mt, vid) |>
+      data.table::as.data.table()
+  }
+  vpi <- profile(if (quickrun) 3050 else Inf)
+  vpi_3km <- if (!quickrun) profile(3050)
   vpi_low <- bioRad::integrate_profile(vpts_orig, alt_max = 300)
   stopifnot(identical(vpi$datetime, vpi_low$datetime))
   vpi$mtr_low <- vpi_low$mtr
@@ -812,14 +817,14 @@ process_model_data_combo <- function(radar, year, season, use_sims, quickrun,
     final_data[, i.interpolated := NULL]
 
     dir.create(dirname(file_out), recursive = TRUE, showWarnings = FALSE)
-    write_model_data(final_data, file_out, quickrun = quickrun)
+    write_model_data(final_data, file_out, quickrun = quickrun, vpi_3km = vpi_3km)
     rm(final_data)
     gc()
   }
 
   # Free all shared data
   rm(birds, phenol, cond_mig, cond_nomig, cond_stp_mig, cond_stp_nomig,
-     cond_radar, vpi, vpts_dt, unique_tidx)
+     cond_radar, vpi, vpi_3km, vpi_low, vpts_dt, unique_tidx)
   gc()
 
   invisible(NULL)

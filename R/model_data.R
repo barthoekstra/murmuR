@@ -429,22 +429,21 @@ calculate_night_metrics <- function(dt) {
                   period_rank_vid, period_rank_mtr)
 }
 
-#' Write model-data in both RDS and Parquet formats
+#' Write model data to Parquet
 #'
-#' Applies a standard set of filters and writes the resulting data as parquet
-#' (and optionally RDS) files. Always writes the `_3km_noninterpolated` variant;
-#' optionally writes the full, `_noninterp`, and `_3km` variants when
-#' `quickrun = FALSE`.
+#' Always writes the `_3km_noninterpolated` file. Also writes the full,
+#' `_noninterp` and `_3km` files when `quickrun = FALSE`.
 #'
-#' @param final_data A `data.table` / `data.frame` of model data.
+#' @param final_data A `data.table` of model data.
 #' @param file_out Character string. Base output path (`.parquet` extension).
-#' @param quickrun Logical. If `TRUE`, only the `_3km_noninterpolated` file is
-#'   written. Defaults to `FALSE`.
-#'
-#' @return A list of status strings (invisibly).
+#' @param quickrun Logical. Write only the hourly 3 km file.
+#' @param vpi_3km Optional `data.table` with `datetime`, `vid`, `mtr` and `mt`
+#'   for the retained layers when the input includes heights above 3000 m.
+#'   If omitted, the input must already have the appropriate profile totals.
+#' @return Invisibly `NULL`.
 #'
 #' @export
-write_model_data <- function(final_data, file_out, quickrun = FALSE) {
+write_model_data <- function(final_data, file_out, quickrun = FALSE, vpi_3km = NULL) {
   write_pq <- function(data, path) {
     message(glue::glue("Writing {path}"))
     dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
@@ -462,23 +461,27 @@ write_model_data <- function(final_data, file_out, quickrun = FALSE) {
 
     write_pq(base_night[interpolated == FALSE],
              stringr::str_replace(file_out, "\\.parquet$", "_noninterp.parquet"))
+  }
 
-    base_3km <- base_night[height < 3050]
-    rm(base_night)
+  base_3km <- base_night[height < 3050]
+  rm(base_night)
+  if (!is.null(vpi_3km)) {
+    # Recalculate the period ranks as well as the profile totals.
+    periods <- final_data[height == 0, .(datetime, height, day_num, night_num)]
+    metrics <- calculate_night_metrics(vpi_3km[periods, on = "datetime"])
+    profiles <- vpi_3km[metrics, on = "datetime"]
+    cols <- setdiff(names(profiles), "datetime")
+    idx <- match(base_3km$datetime, profiles$datetime)
+    stopifnot(!anyNA(idx))
+    base_3km[, (cols) := profiles[idx, cols, with = FALSE]]
+  }
 
+  if (!quickrun) {
     write_pq(base_3km,
              stringr::str_replace(file_out, "\\.parquet$", "_3km.parquet"))
-
-    write_pq(base_3km[interpolated == FALSE],
-             stringr::str_replace(file_out, "\\.parquet$",
-                                  "_3km_noninterpolated.parquet"))
-    rm(base_3km)
-  } else {
-    write_pq(base_night[height < 3050 & !interpolated],
-             stringr::str_replace(file_out, "\\.parquet$",
-                                  "_3km_noninterpolated.parquet"))
-    rm(base_night)
   }
+  write_pq(base_3km[interpolated == FALSE],
+           stringr::str_replace(file_out, "\\.parquet$", "_3km_noninterpolated.parquet"))
 
   invisible(NULL)
 }
