@@ -20,24 +20,20 @@ add_night_ranks <- function(dt, height_cutoff = 250) {
   calculate_ranks <- function(data, height_filter = NULL, suffix = "") {
     data |>
       {\(x) if (!is.null(height_filter)) dplyr::filter(x, height <= height_filter) else x}() |>
-      dplyr::group_by(datetime) |>
-      dplyr::mutate(
+      dplyr::group_by(night_num, datetime) |>
+      dplyr::summarise(
         vid_pred  = sum(response) * 0.05,
-        vid_truth = sum(dens)     * 0.05
+        vid_truth = sum(dens)     * 0.05,
+        .groups = "drop_last"
       ) |>
-      dplyr::ungroup() |>
-      dplyr::select(-c(dens, truth, response)) |>
-      dplyr::distinct() |>
-      dplyr::group_by(night_num) |>
-      dplyr::mutate(
+      dplyr::summarise(
         vid_sum_pred  = sum(vid_pred),
-        vid_sum_truth = sum(vid_truth)
+        vid_sum_truth = sum(vid_truth),
+        .groups = "drop"
       ) |>
-      dplyr::slice_head(n = 1) |>
-      dplyr::ungroup() |>
       dplyr::mutate(
-        !!paste0("vid_sum_pred_rank",  suffix) := rank(-vid_sum_pred,  ties.method = "min"),
-        !!paste0("vid_sum_truth_rank", suffix) := rank(-vid_sum_truth, ties.method = "min")
+        !!paste0("vid_sum_pred_rank",  suffix) := rank(-vid_sum_pred,  ties.method = "first"),
+        !!paste0("vid_sum_truth_rank", suffix) := rank(-vid_sum_truth, ties.method = "first")
       ) |>
       dplyr::select(
         night_num,
@@ -51,10 +47,10 @@ add_night_ranks <- function(dt, height_cutoff = 250) {
   ranks_all <- calculate_ranks(dtsub)
   ranks_low <- calculate_ranks(dtsub, height_filter = height_cutoff, suffix = "_low")
 
-  dt <- dt[ranks_all, on = "night_num"]
-  dt <- dt[ranks_low, on = "night_num"]
-
-  dt
+  # A night with no low-altitude measurements still has a full-profile rank.
+  dt |>
+    dplyr::left_join(ranks_all, by = "night_num") |>
+    dplyr::left_join(ranks_low, by = "night_num")
 }
 
 #' Calculate how many of the top-N migration nights were correctly identified
@@ -148,31 +144,18 @@ calculate_proportion_migration <- function(dt, top = 10, height_cutoff = FALSE,
   truth_sym <- rlang::sym(truth_col)
   pred_sym  <- rlang::sym(pred_col)
 
-  timestep      <- diff(dt$datetime)
-  timestep      <- timestep[timestep > 0]
-  timestep_corr <- as.numeric(timestep[which.max(table(timestep))]) / 3600
-
-  data_mt <- dt |>
-    dplyr::select(datetime, mtr) |>
-    dplyr::distinct() |>
-    dplyr::mutate(data_mt = cumsum(mtr * timestep_corr)) |>
-    dplyr::pull(data_mt) |>
-    max()
-
-  peak_mt <- function(data, rank_sym) {
-    data |>
+  # One traffic rate per profile. The common time step cancels in the ratio.
+  hourly <- dt |>
+    dplyr::distinct(datetime, .keep_all = TRUE)
+  peak_mt <- function(rank_sym) {
+    hourly |>
       dplyr::filter(!!rank_sym <= top) |>
-      dplyr::select(datetime, mtr) |>
-      dplyr::distinct() |>
-      dplyr::mutate(peak_mt = cumsum(mtr * timestep_corr)) |>
-      dplyr::pull(peak_mt) |>
-      max()
+      dplyr::pull(mtr) |>
+      sum()
   }
 
-  peaknight_mt       <- peak_mt(dt, pred_sym)
-  peaknight_mt_truth <- peak_mt(dt, truth_sym)
-
-  if (relative_to_truth) peaknight_mt / peaknight_mt_truth else peaknight_mt / data_mt
+  reference <- if (relative_to_truth) peak_mt(truth_sym) else sum(hourly$mtr)
+  peak_mt(pred_sym) / reference
 }
 
 #' Calculate how many of the top-N peak hours were correctly identified
@@ -191,21 +174,19 @@ calculate_peak_hours_identified <- function(dt, top = 100, height_cutoff = FALSE
 
   peakhours <- dt |>
     dplyr::group_by(datetime) |>
-    dplyr::mutate(
+    dplyr::summarise(
       vid_pred  = sum(response) * 0.05,
-      vid_truth = sum(dens)     * 0.05
+      vid_truth = sum(dens)     * 0.05,
+      .groups = "drop"
     ) |>
-    dplyr::ungroup() |>
-    dplyr::select(-c(dens, truth, response, vid, height)) |>
-    dplyr::distinct() |>
     dplyr::mutate(
-      vid_pred_rank  = rank(-vid_pred,  ties.method = "max"),
-      vid_truth_rank = rank(-vid_truth, ties.method = "max")
+      vid_pred_rank  = rank(-vid_pred,  ties.method = "first"),
+      vid_truth_rank = rank(-vid_truth, ties.method = "first")
     ) |>
     dplyr::filter(vid_truth_rank <= top) |>
     dplyr::select(vid_pred_rank, vid_truth_rank)
 
-  sum(peakhours$vid_pred_rank %in% peakhours$vid_truth_rank)
+  sum(peakhours$vid_pred_rank <= top)
 }
 
 # ---------------------------------------------------------------------------
@@ -257,10 +238,10 @@ make_migration_measure <- function(id, range, minimize, required_cols, score_fn)
 
 # All 12 custom measures defined via the factory
 .measure_defs <- list(
-  list(id = "regr.peakhours", range = c(0, 10), minimize = FALSE,
+  list(id = "regr.peakhours", range = c(0, 100), minimize = FALSE,
        cols = .cols_basic,
        fn = function(dt) calculate_peak_hours_identified(dt, top = 100, height_cutoff = FALSE)),
-  list(id = "regr.peakhourslowalt", range = c(0, 10), minimize = FALSE,
+  list(id = "regr.peakhourslowalt", range = c(0, 100), minimize = FALSE,
        cols = .cols_basic,
        fn = function(dt) calculate_peak_hours_identified(dt, top = 100, height_cutoff = TRUE)),
   list(id = "regr.peaknights", range = c(0, 10), minimize = FALSE,
@@ -272,13 +253,13 @@ make_migration_measure <- function(id, range, minimize, required_cols, score_fn)
   list(id = "regr.propmig", range = c(0, 1), minimize = FALSE,
        cols = .cols_mtr,
        fn = function(dt) calculate_proportion_migration(add_night_ranks(dt), top = 10, height_cutoff = FALSE)),
-  list(id = "regr.propmigrtt", range = c(0, 1), minimize = FALSE,
+  list(id = "regr.propmigrtt", range = c(0, Inf), minimize = FALSE,
        cols = .cols_mtr,
        fn = function(dt) calculate_proportion_migration(add_night_ranks(dt), top = 10, height_cutoff = FALSE, relative_to_truth = TRUE)),
   list(id = "regr.propmiglowalt", range = c(0, 1), minimize = FALSE,
        cols = .cols_mtr,
        fn = function(dt) calculate_proportion_migration(add_night_ranks(dt), top = 10, height_cutoff = TRUE)),
-  list(id = "regr.propmiglowaltrtt", range = c(0, 1), minimize = FALSE,
+  list(id = "regr.propmiglowaltrtt", range = c(0, Inf), minimize = FALSE,
        cols = .cols_mtr,
        fn = function(dt) calculate_proportion_migration(add_night_ranks(dt), top = 10, height_cutoff = TRUE, relative_to_truth = TRUE)),
   list(id = "regr.nightsneeded", range = c(-Inf, Inf), minimize = TRUE,

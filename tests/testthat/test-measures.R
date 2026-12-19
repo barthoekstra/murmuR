@@ -170,3 +170,26 @@ test_that("all 12 custom measures can be instantiated via mlr3::msr()", {
                 label = paste0("mlr3::msr('", id, "') returns a Measure"))
   }
 })
+
+test_that("a profile with more measured heights counts only once per night", {
+  dt <- make_measures_dt(n_nights = 2L, n_hours = 1L, n_heights = 2L)[1:3]
+  dt[, dens := c(2, 2, 5)]
+  dt[, `:=`(truth = dens, response = dens, vid = sum(dens) * 0.05), by = datetime]
+  expect_equal(add_night_ranks(dt)$vid_sum_truth_rank, c(2, 2, 1))
+
+  dt[3, height := 300]
+  expect_equal(add_night_ranks(dt)$vid_sum_truth_rank, c(2, 2, 1))
+})
+
+test_that("peak hours compare the two sets of hours, including tied densities", {
+  dt <- make_measures_dt(n_nights = 1L, n_hours = 3L, n_heights = 1L)
+  dt[, `:=`(dens = c(4, 4, 1), response = c(5, 4, 1))]
+  expect_equal(calculate_peak_hours_identified(dt, top = 2L), 2L)
+})
+
+test_that("a tie at the cutoff does not change the number of nights or hours", {
+  dt <- make_measures_dt(n_nights = 3L, n_hours = 1L, n_heights = 1L)
+  dt[, `:=`(dens = 1, response = 1)]
+  expect_equal(calculate_top_nights_identified(add_night_ranks(dt), top = 2L), 2L)
+  expect_equal(calculate_peak_hours_identified(dt, top = 2L), 2L)
+})
