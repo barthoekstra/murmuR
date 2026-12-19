@@ -73,3 +73,30 @@ test_that("load_radar_vpts returns a data.table with height and datetime", {
   expect_true("height" %in% names(result))
   expect_true("datetime" %in% names(result))
 })
+
+test_that("fallback locations supply weather without adding a simulated arrival", {
+  birds <- data.table::data.table(bird = 1L, tidx = 2L, state = 1L, radar = TRUE,
+                                  x = 5, y = 52, migration = FALSE)
+  flight <- data.table::data.table(bird = 1L, tidx = 1:2, inst_u = c(1, 2))
+  stopover <- data.table::data.table(bird = 1L, tidx = 1L, stp_t = 3)
+  fixed <- data.table::data.table(bird = 1L, tidx = 2L, inst_u = 4, stp_t = 5)
+  sample_hour <- function(sims) {
+    process_tidx(2L, birds, flight, fixed[, .(bird, tidx, inst_u)],
+                 stopover, fixed[, .(bird, tidx, stp_t)], sims)
+  }
+  fallback <- sample_hour(TRUE)
+  expect_equal(fallback$nr_birds, 0)
+  expect_equal(fallback$fl_inst_u, 4)
+  expect_equal(fallback$stp_t, 5)
+
+  birds <- data.table::rbindlist(list(
+    data.table::data.table(bird = 1L, tidx = 1L, state = 0L, radar = FALSE,
+                           x = 4, y = 53, migration = TRUE),
+    birds[, migration := TRUE]
+  ))
+  arrival <- sample_hour(TRUE)
+  expect_equal(arrival$nr_birds, 1)
+  expect_equal(arrival$fl_inst_u, 2)
+  expect_equal(arrival$stp_t, 3)
+  expect_equal(sample_hour(FALSE)$nr_birds, 0)
+})

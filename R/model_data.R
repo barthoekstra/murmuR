@@ -236,7 +236,7 @@ process_tidx <- function(
   conditions_stopover_non_migrating,
   sims = TRUE
 ) {
-  birds_over_radar <- birds[state == 1 & radar == TRUE & tidx == tidx_val]
+  birds_over_radar <- birds[migration == TRUE & state == 1 & radar == TRUE & tidx == tidx_val]
   nr_birds         <- if (sims) nrow(birds_over_radar) else 0L
   row_data         <- data.table::data.table(tidx = tidx_val, nr_birds = nr_birds)
 

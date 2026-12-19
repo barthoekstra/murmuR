@@ -192,7 +192,7 @@ process_tracks_one <- function(radar_code, year, season, overwrite) {
   wedge_dir <- if (season == "autumn") 40 else 220
   wedge     <- buffer_wedge(
     sf::st_as_sf(data.frame(geometry = radar_pt)),
-    radius      = 400000,
+    radius      = if (radar_code == "nldhl" && season == "autumn") 650000 else 400000,
     degree      = wedge_dir,
     degree_width = 65
   )
