@@ -33,7 +33,7 @@ create_task <- function(radar, season, sampling = "dynamic", dataset = "hourly")
     "processed/model_data/{radar}/{radar}_*_{season}{usesims}_3km"
   ))
   suffix     <- if (dataset == "hourly") "_noninterpolated.parquet" else ".parquet"
-  parquet_files <- Sys.glob(paste0(basepath, suffix))
+  parquet_files <- sort(Sys.glob(paste0(basepath, suffix)))
 
   if (length(parquet_files) == 0L) {
     stop(glue::glue("No parquet files found for {radar} / {season} / {sampling}"))
@@ -44,7 +44,8 @@ create_task <- function(radar, season, sampling = "dynamic", dataset = "hourly")
   duckdb_reconnector <- function(files) {
     force(files)
     function() {
-      con   <- DBI::dbConnect(duckdb::duckdb())
+      # Keep the same row numbers for features, observations and held-out years.
+      con <- DBI::dbConnect(duckdb::duckdb(), config = list(threads = "1"))
       query <- sprintf(
         "CREATE OR REPLACE VIEW 'mlr3db_view' AS SELECT *, row_number() OVER () AS mlr3_row_id FROM parquet_scan(['%s'])",
         paste0(files, collapse = "','")
@@ -54,8 +55,10 @@ create_task <- function(radar, season, sampling = "dynamic", dataset = "hourly")
     }
   }
 
-  data_backend            <- mlr3db::as_duckdb_backend(parquet_files)
-  data_backend$connector  <- duckdb_reconnector(parquet_files)
+  connect <- duckdb_reconnector(parquet_files)
+  data_backend <- mlr3db::DataBackendDuckDB$new(
+    connect(), table = "mlr3db_view", primary_key = "mlr3_row_id", connector = connect
+  )
 
   task_id <- paste0("migpred_", sampling)
   task    <- mlr3::as_task_regr(
@@ -97,6 +100,7 @@ create_task <- function(radar, season, sampling = "dynamic", dataset = "hourly")
     train_features <- c(phenology_features, train_features)
   }
 
+  if (sampling != "dynamic") train_features <- setdiff(train_features, "nr_birds")
   task$select(train_features)
   task
 }
