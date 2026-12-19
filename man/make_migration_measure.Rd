@@ -23,6 +23,6 @@ An R6 class generator (not an instance).
 }
 \description{
 Factory function that generates an R6 class inheriting from
-\link[mlr3:MeasureRegr]{mlr3::MeasureRegr}. Eliminates boilerplate across the 12 custom measures.
+\link[mlr3:MeasureRegr]{mlr3::MeasureRegr}. Eliminates boilerplate across the custom measures.
 }
 \keyword{internal}

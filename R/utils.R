@@ -72,7 +72,7 @@ is_dominated <- function(mat) {
     "regr.nightsneeded", "regr.nightsneededlowalt"
   )
   maximize_metrics <- c(
-    "regr.rsq",
+    "regr.rsq", "regr.rbo",
     "regr.peaknights", "regr.peaknightslowalt",
     "regr.propmig", "regr.propmiglowalt",
     "regr.propmigrtt", "regr.propmiglowaltrtt",

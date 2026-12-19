@@ -53,6 +53,35 @@ add_night_ranks <- function(dt, height_cutoff = 250) {
     dplyr::left_join(ranks_low, by = "night_num")
 }
 
+#' Calculate rank-biased overlap for the full list of nights
+#'
+#' Compare the first night, the first two nights, and so on. Ties are
+#' broken chronologically. Both rankings contain the same nights, so the
+#' remaining weight after the final comparison has overlap one.
+#'
+#' @param dt A `data.table` as returned by [add_night_ranks()].
+#' @param p Weight of each comparison relative to the preceding one.
+#' @return A score from 0 to 100. Identical rankings score 100.
+#'   Empty or incomplete rankings return `NA`.
+#' @export
+calculate_rbo <- function(dt, p = 0.9) {
+  stopifnot(length(p) == 1L, p >= 0, p < 1)
+  nights <- dt[!duplicated(dt$night_num)]
+  if (!nrow(nights) || anyNA(nights$night_num) ||
+      anyNA(nights$vid_sum_pred_rank) || anyNA(nights$vid_sum_truth_rank)) {
+    return(NA_real_)
+  }
+  pred  <- order(nights$vid_sum_pred_rank,  nights$night_num)
+  truth <- order(nights$vid_sum_truth_rank, nights$night_num)
+
+  depth <- seq_along(pred)
+  overlap <- vapply(depth, function(k) {
+    length(intersect(pred[seq_len(k)], truth[seq_len(k)])) / k
+  }, numeric(1))
+
+  100 * ((1 - p) * sum(p^(depth - 1) * overlap) + p^length(depth))
+}
+
 #' Calculate how many of the top-N migration nights were correctly identified
 #'
 #' @param dt A `data.table` as returned by [add_night_ranks()].
@@ -196,7 +225,7 @@ calculate_peak_hours_identified <- function(dt, top = 100, height_cutoff = FALSE
 #' Create a custom migration measure R6 class
 #'
 #' Factory function that generates an R6 class inheriting from
-#' [mlr3::MeasureRegr]. Eliminates boilerplate across the 12 custom measures.
+#' [mlr3::MeasureRegr]. Eliminates boilerplate across the custom measures.
 #'
 #' @param id Character. Measure identifier (e.g. `"regr.peaknights"`).
 #' @param range Numeric vector of length 2. Valid score range.
@@ -236,8 +265,11 @@ make_migration_measure <- function(id, range, minimize, required_cols, score_fn)
 .cols_basic <- c("datetime", "height", "night_num", "dens", "vid")
 .cols_mtr   <- c("datetime", "height", "night_num", "dens", "vid", "mtr", "mt")
 
-# All 12 custom measures defined via the factory
+# Custom measures defined via the factory
 .measure_defs <- list(
+  list(id = "regr.rbo", range = c(0, 100), minimize = FALSE,
+       cols = .cols_basic,
+       fn = function(dt) calculate_rbo(add_night_ranks(dt))),
   list(id = "regr.peakhours", range = c(0, 100), minimize = FALSE,
        cols = .cols_basic,
        fn = function(dt) calculate_peak_hours_identified(dt, top = 100, height_cutoff = FALSE)),

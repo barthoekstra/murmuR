@@ -137,8 +137,9 @@ test_that("calculate_peak_hours_identified with height_cutoff filters correctly"
 # mlr3 measure registration
 # ---------------------------------------------------------------------------
 
-test_that("all 12 custom measures are registered in mlr3_measures", {
+test_that("all custom measures are registered in mlr3_measures", {
   expected_ids <- c(
+    "regr.rbo",
     "regr.peaknights", "regr.peaknightslowalt",
     "regr.propmig",    "regr.propmiglowalt",
     "regr.propmigrtt", "regr.propmiglowaltrtt",
@@ -154,8 +155,9 @@ test_that("all 12 custom measures are registered in mlr3_measures", {
   }
 })
 
-test_that("all 12 custom measures can be instantiated via mlr3::msr()", {
+test_that("all custom measures can be instantiated via mlr3::msr()", {
   measure_ids <- c(
+    "regr.rbo",
     "regr.peaknights", "regr.peaknightslowalt",
     "regr.propmig",    "regr.propmiglowalt",
     "regr.propmigrtt", "regr.propmiglowaltrtt",
@@ -185,6 +187,19 @@ test_that("peak hours compare the two sets of hours, including tied densities", 
   dt <- make_measures_dt(n_nights = 1L, n_hours = 3L, n_heights = 1L)
   dt[, `:=`(dens = c(4, 4, 1), response = c(5, 4, 1))]
   expect_equal(calculate_peak_hours_identified(dt, top = 2L), 2L)
+})
+
+test_that("RBO rewards the correct order within the same top ten", {
+  dt <- make_measures_dt(n_nights = 10L, n_hours = 2L, n_heights = 2L)
+  dt[, `:=`(dens = 11 - night_num, response = 11 - night_num)]
+  expect_equal(calculate_rbo(add_night_ranks(dt)), 100)
+  dt[night_num <= 2, response := 8 + night_num]
+  ranked <- add_night_ranks(dt)
+  expect_equal(calculate_top_nights_identified(ranked), 10L)
+  expect_equal(calculate_rbo(ranked), 90)
+  expect_true(is.na(calculate_rbo(ranked[0])))
+  ranked[night_num == 1, vid_sum_pred_rank := NA_real_]
+  expect_true(is.na(calculate_rbo(ranked)))
 })
 
 test_that("a tie at the cutoff does not change the number of nights or hours", {
