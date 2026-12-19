@@ -283,14 +283,15 @@ interpolate_cols_to_grid <- function(src, time_seq, skip_cols = character(0)) {
   out_t <- as.numeric(dt_out$datetime)
 
   for (col in cols_to_interp) {
-    if (is.numeric(src[[col]])) {
-      dt_out[[col]] <- stats::approx(
+    values <- if (is.numeric(src[[col]])) {
+      stats::approx(
         x = src_t, y = src[[col]],
         xout = out_t, method = "linear"
       )$y
     } else {
-      dt_out[[col]] <- src[[col]][findInterval(out_t, src_t)]
+      src[[col]][findInterval(out_t, src_t)]
     }
+    data.table::set(dt_out, j = col, value = values)
   }
 
   dt_out
