@@ -629,7 +629,7 @@ Simulation <- R6::R6Class(
         for (bird in self$birds) {
           bird$step()
 
-          if (bird$state == 1 && self$settings$verbose) {
+          if (bird$state == 1 && isTRUE(self$settings$verbose)) {
             self$print_bird(bird, step)
           }
         }
@@ -745,6 +745,8 @@ run_ibm <- function(
   ...
 ) {
   start_time <- Sys.time()
+  use_s2 <- sf::sf_use_s2()
+  on.exit(sf::sf_use_s2(use_s2), add = TRUE)
   sf::sf_use_s2(FALSE)
 
   assertthat::assert_that(

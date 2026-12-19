@@ -99,6 +99,10 @@ run_ibm_pipeline <- function(
       ...
     )
 
+    # run_ibm() starts numbering at 1 for each cohort.
+    cohort_id <- match(job$cohort_name, names(bird_routes[[job$season]]))
+    tracks[, bird := bird + (cohort_id - 1L) * nbirds * nsims]
+
     dir.create(dirname(job$chunk_file), recursive = TRUE, showWarnings = FALSE)
     saveRDS(tracks, job$chunk_file)
     message(glue::glue(

@@ -73,6 +73,7 @@ test_that("DataCollection stores trajectories", {
 })
 
 test_that("Simulation runs with dummy environment", {
+  set.seed(1L)
   env <- DummyEnv$new()
   settings <- list(
     num_birds = 2,
@@ -110,11 +111,24 @@ test_that("run_ibm reads the requested pressure level and hourly timestamps", {
 
   cohort <- list(name = "cohort1", season = "autumn", endogenous_heading = 215,
                  target_lat = 36, target_lon = -5)
+  use_s2 <- sf::sf_use_s2()
   tracks <- suppressMessages(run_ibm(file, cohort, nbirds = 5, randomseed = 42,
                                      pressurelevel = 850, groundspeeds = TRUE))
   expect_equal(unique(tracks$datetime), as.POSIXct("2019-10-01 20:00:00", tz = "UTC") + 0:4 * 3600)
   expect_equal(unique(tracks$groundspeed[tracks$groundspeed > 0]), 10)
   expect_error(run_ibm(file, cohort, nbirds = 1, pressurelevel = 700), "700")
+  expect_identical(sf::sf_use_s2(), use_s2)
+
+  old <- options(murmuR.data_path = tempfile())
+  on.exit(options(old), add = TRUE)
+  dir <- murmuR_path("ecmwf-era5-pressurelevels/2019")
+  dir.create(dir, recursive = TRUE)
+  file.copy(file, file.path(dir, "201910.nc"))
+  set.seed(42)
+  files <- run_ibm_pipeline(2019, "autumn", nbirds = 5L, nsims = 2L)
+  all_tracks <- data.table::rbindlist(lapply(files, readRDS))
+  expect_equal(data.table::uniqueN(all_tracks$bird), 20L)
+  expect_equal(anyDuplicated(all_tracks, by = c("tidx", "bird")), 0L)
 })
 
 test_that("birds start inside the wind field in both seasons", {
