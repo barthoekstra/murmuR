@@ -16,7 +16,7 @@ calculate_nights_for_prop(
 
 \item{prop}{Numeric in (0, 1). Target cumulative proportion. Defaults to \code{0.5}.}
 
-\item{height_cutoff}{Logical. Use low-altitude ranks. Defaults to \code{FALSE}.}
+\item{height_cutoff}{Logical. Use low-altitude ranks and traffic (\code{mtr_low}).}
 
 \item{relative_to_truth}{Logical. If \code{TRUE}, return
 \code{truth_rank / pred_rank}. Defaults to \code{FALSE}.}

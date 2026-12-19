@@ -199,17 +199,9 @@ Bird <- R6::R6Class(
     #' Check if bird is within simulation domain
     #' @return Boolean
     check_bounds = function() {
-      as.vector(
-        suppressMessages(
-          suppressWarnings(
-            sf::st_intersects(
-              sf::st_as_sfc(self$env$bounds),
-              sf::st_point(self$pos),
-              sparse = FALSE
-            )
-          )
-        )
-      )
+      bbox <- self$env$bounds
+      self$pos[1] >= bbox[["xmin"]] && self$pos[1] <= bbox[["xmax"]] &&
+        self$pos[2] >= bbox[["ymin"]] && self$pos[2] <= bbox[["ymax"]]
     },
 
     #' @description
@@ -629,7 +621,7 @@ Simulation <- R6::R6Class(
         for (bird in self$birds) {
           bird$step()
 
-          if (bird$state == 1 && self$settings$verbose) {
+          if (bird$state == 1 && isTRUE(self$settings$verbose)) {
             self$print_bird(bird, step)
           }
         }
@@ -745,7 +737,6 @@ run_ibm <- function(
   ...
 ) {
   start_time <- Sys.time()
-  sf::sf_use_s2(FALSE)
 
   assertthat::assert_that(
     assertthat::has_name(cohort, "endogenous_heading"),
@@ -770,22 +761,6 @@ run_ibm <- function(
     }
   }
 
-  # Read year and pressure level id
-  read_year_plid <- function(path, pressurelevel) {
-    nc <- ncdf4::nc_open(path)
-    on.exit(ncdf4::nc_close(nc))
-
-    time_name <- nc$dim[grep("time", names(nc$dim))][[1]]$name
-    year <- as.numeric(format(as.POSIXct(nc$dim[[time_name]]$vals)[[1]], "%Y"))
-    pl_name <- nc$dim[grep("level", names(nc$dim))][[1]]$name
-    plid <- which(ncdf4::ncvar_get(nc, varid = pl_name) == pressurelevel)
-    return(list(year = year, plid = plid))
-  }
-
-  year_plid <- read_year_plid(era5_files[[1]], pressurelevel)
-  year <- year_plid$year
-  cohort$year <- year
-
   settings <- list(
     num_birds = nbirds,
     rngseed = randomseed,
@@ -803,11 +778,11 @@ run_ibm <- function(
 
   read_winds <- function(x) {
     nc <- ncdf4::nc_open(x)
+    on.exit(ncdf4::nc_close(nc))
     if (!all(c("u", "v") %in% names(nc$var))) {
       warning(glue::glue(
         "Skipping simulation with file {x}: u and v winds not present"
       ))
-      ncdf4::nc_close(nc)
       return(NULL)
     }
     # Read time metadata now; read_mdim may return numeric indices instead of
@@ -816,12 +791,15 @@ run_ibm <- function(
     timename  <- timenames[timenames %in% names(nc$dim)][[1L]]
     timevals  <- nc$dim[[timename]]$vals
     timeunits <- nc$dim[[timename]]$units
-    ncdf4::nc_close(nc)
+    pl_name <- intersect(c("level", "pressure_level"), names(nc$dim))
+    if (length(pl_name) != 1L) stop(glue::glue("Cannot identify pressure levels in {x}"))
+    plid <- match(pressurelevel, nc$dim[[pl_name]]$vals)
+    if (is.na(plid)) stop(glue::glue("No {pressurelevel} hPa level in {x}"))
 
     w <- stars::read_mdim(
       x,
       variable = c("u", "v"),
-      offset = c(0, 0, year_plid$plid, 0),
+      offset = c(0, 0, plid - 1L, 0),  # read_mdim uses zero-based offsets
       count = c(NA, NA, 1, NA)
     )
 
@@ -870,6 +848,7 @@ run_ibm <- function(
     }
   }
 
+  settings$cohort$year <- lubridate::year(stars::st_get_dimension_values(wind, "time")[1])
   if (!is.null(timesteps)) {
     wind <- wind[,,,, timesteps]
   }
@@ -935,21 +914,17 @@ run_ibm <- function(
 #'
 #' @keywords internal
 sample_spawn_location <- function(bbox, season) {
-  # Autumn: birds enter from top/right edge, offset inward (negative)
-
-  # Spring: birds enter from bottom/left edge, offset outward (positive)
+  # Sample along one edge and move into the wind field perpendicular to it.
   sign <- if (season == "autumn") -1 else 1
 
   if (runif(1) > 0.5) {
-    # Primary edge: top (autumn) or bottom (spring)
     lat <- if (season == "autumn") bbox[["ymax"]] else bbox[["ymin"]]
-    lat <- lat + runif(1, 0, 10) * sign
-    lon <- runif(1, bbox[["xmin"]], bbox[["xmax"]]) + runif(1, 0, 15) * sign
+    lat <- lat + runif(1, 0, min(10, bbox[["ymax"]] - bbox[["ymin"]])) * sign
+    lon <- runif(1, bbox[["xmin"]], bbox[["xmax"]])
   } else {
-    # Secondary edge: right (autumn) or left (spring)
     lon <- if (season == "autumn") bbox[["xmax"]] else bbox[["xmin"]]
-    lon <- lon + runif(1, 0, 15) * sign
-    lat <- runif(1, bbox[["ymin"]], bbox[["ymax"]]) + runif(1, 0, 10) * sign
+    lon <- lon + runif(1, 0, min(15, bbox[["xmax"]] - bbox[["xmin"]])) * sign
+    lat <- runif(1, bbox[["ymin"]], bbox[["ymax"]])
   }
 
   c(lon = lon, lat = lat)

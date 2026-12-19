@@ -22,6 +22,6 @@ Defaults to \code{250}.}
 \description{
 Groups predictions by \code{night_num}, sums the per-height predicted and
 observed densities into a nightly VID, then ranks nights from highest to
-lowest VID. Both full-column and low-altitude (≤ \code{height_cutoff} m) ranks
+lowest VID. Both full-column and low-altitude (up to \code{height_cutoff} m) ranks
 are computed and merged back onto \code{dt}.
 }
