@@ -2,7 +2,7 @@
 #'
 #' Groups predictions by `night_num`, sums the per-height predicted and
 #' observed densities into a nightly VID, then ranks nights from highest to
-#' lowest VID. Both full-column and low-altitude (≤ `height_cutoff` m) ranks
+#' lowest VID. Both full-column and low-altitude (up to `height_cutoff` m) ranks
 #' are computed and merged back onto `dt`.
 #'
 #' @param dt A `data.table` with columns: `datetime`, `height`, `dens`,
@@ -195,7 +195,7 @@ calculate_proportion_migration <- function(dt, top = 10, height_cutoff = FALSE,
 #' @param dt A `data.table` with columns `datetime`, `height`, `dens`, `truth`,
 #'   `response`, `vid`, `night_num`.
 #' @param top Integer. Number of peak hours to consider. Defaults to `100`.
-#' @param height_cutoff Logical. If `TRUE`, restrict to heights ≤ 250 m.
+#' @param height_cutoff Logical. If `TRUE`, restrict to heights up to 250 m.
 #'   Defaults to `FALSE`.
 #'
 #' @return A single integer.

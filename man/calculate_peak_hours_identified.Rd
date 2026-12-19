@@ -12,7 +12,7 @@ calculate_peak_hours_identified(dt, top = 100, height_cutoff = FALSE)
 
 \item{top}{Integer. Number of peak hours to consider. Defaults to \code{100}.}
 
-\item{height_cutoff}{Logical. If \code{TRUE}, restrict to heights ≤ 250 m.
+\item{height_cutoff}{Logical. If \code{TRUE}, restrict to heights up to 250 m.
 Defaults to \code{FALSE}.}
 }
 \value{
